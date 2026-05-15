@@ -1,0 +1,1058 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Knowledge Graph Explorer</title>
+
+  <!--
+    vis-network: the graph rendering library that pyvis wraps.
+    Using it directly gives full control over layout, events, and data.
+    If working offline, download these files and swap the src/href to local paths.
+  -->
+  <script src="https://cdn.jsdelivr.net/npm/vis-network@9.1.2/dist/vis-network.min.js"></script>
+  <link  href="https://cdn.jsdelivr.net/npm/vis-network@9.1.2/dist/vis-network.min.css" rel="stylesheet">
+
+  <style>
+    /* ── Reset ─────────────────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    /* ── Base ──────────────────────────────────────────────────────────── */
+    :root {
+      --bg:            #F8F7F5;
+      --surface:       #FFFFFF;
+      --border:        #E5E3DC;
+      --border-light:  #F0EFE8;
+      --text:          #1A1A18;
+      --text-secondary:#5F5E5A;
+      --text-tertiary: #9B9A96;
+      --accent:        #2B55CC;
+      --canvas-bg:     #FAFAF8;
+      --sidebar-w:     264px;
+      --detail-w:      292px;
+      --header-h:      52px;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--text);
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    button, input { font-family: inherit; font-size: 13px; }
+
+    /* ── Header ────────────────────────────────────────────────────────── */
+    #app-header {
+      height: var(--header-h);
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 18px;
+      gap: 14px;
+      flex-shrink: 0;
+      z-index: 10;
+    }
+
+    #app-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+      letter-spacing: -0.01em;
+    }
+
+    #header-divider {
+      width: 1px;
+      height: 18px;
+      background: var(--border);
+      flex-shrink: 0;
+    }
+
+    #disease-label {
+      font-size: 12px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 280px;
+    }
+
+    #header-counts {
+      display: flex;
+      gap: 6px;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    .count-pill {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 4px;
+      background: var(--border-light);
+      color: var(--text-secondary);
+      border: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    #header-actions {
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
+      margin-left: auto;
+    }
+
+    .action-btn {
+      font-size: 12px;
+      padding: 5px 12px;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      background: var(--surface);
+      color: var(--text-secondary);
+      cursor: pointer;
+    }
+    .action-btn:hover { background: var(--border-light); color: var(--text); }
+
+    /* ── App body ──────────────────────────────────────────────────────── */
+    #app-body {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* ── Sidebar ───────────────────────────────────────────────────────── */
+    #sidebar {
+      width: var(--sidebar-w);
+      flex-shrink: 0;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      overflow-y: auto;
+      overflow-x: hidden;
+    }
+
+    /* Scrollbar styling — keeps it minimal and out of the way */
+    #sidebar::-webkit-scrollbar { width: 4px; }
+    #sidebar::-webkit-scrollbar-track { background: transparent; }
+    #sidebar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    .sidebar-section {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border-light);
+    }
+
+    .section-label {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      color: var(--text-tertiary);
+      margin-bottom: 10px;
+    }
+
+    /* Disease card */
+    #disease-name {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+      line-height: 1.3;
+      margin-bottom: 3px;
+    }
+
+    #disease-id {
+      font-size: 10px;
+      font-family: monospace;
+      color: var(--text-tertiary);
+      margin-bottom: 8px;
+    }
+
+    #disease-desc {
+      font-size: 12px;
+      color: var(--text-secondary);
+      line-height: 1.55;
+      /* Clamp to 3 lines by default */
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      transition: none;
+    }
+
+    #disease-desc.expanded {
+      display: block;
+    }
+
+    #desc-toggle {
+      font-size: 11px;
+      color: var(--accent);
+      cursor: pointer;
+      background: none;
+      border: none;
+      padding: 4px 0 0;
+      display: block;
+    }
+    #desc-toggle:hover { text-decoration: underline; }
+
+    #disease-external {
+      display: inline-block;
+      font-size: 11px;
+      color: var(--accent);
+      text-decoration: none;
+      margin-top: 8px;
+    }
+    #disease-external:hover { text-decoration: underline; }
+
+    /* Filter rows (node types and edge relations) */
+    .filter-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: 7px;
+      cursor: pointer;
+    }
+
+    .filter-row:last-child { margin-bottom: 0; }
+
+    .filter-row input[type="checkbox"] {
+      width: 13px;
+      height: 13px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .filter-swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .filter-name {
+      flex: 1;
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .filter-count {
+      font-size: 11px;
+      color: var(--text-tertiary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Search */
+    #search-input {
+      width: 100%;
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      font-size: 12px;
+      color: var(--text);
+      background: var(--canvas-bg);
+      outline: none;
+    }
+    #search-input:focus { border-color: #B4B2A9; }
+    #search-input::placeholder { color: var(--text-tertiary); }
+
+    #search-hint {
+      font-size: 11px;
+      color: var(--text-tertiary);
+      margin-top: 5px;
+    }
+
+    /* View controls */
+    .ctrl-btn {
+      display: block;
+      width: 100%;
+      padding: 7px 10px;
+      margin-bottom: 5px;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      background: var(--canvas-bg);
+      color: var(--text-secondary);
+      cursor: pointer;
+      text-align: left;
+    }
+    .ctrl-btn:hover { background: var(--border-light); color: var(--text); }
+    .ctrl-btn:last-child { margin-bottom: 0; }
+
+    /* ── Graph canvas ──────────────────────────────────────────────────── */
+    #canvas-wrap {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+      background: var(--canvas-bg);
+    }
+
+    #graph-canvas {
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Loading overlay — shown while vis.js runs the initial physics layout */
+    #loading-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(250, 250, 248, 0.9);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      z-index: 50;
+    }
+
+    #loading-label {
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+
+    #loading-bar-wrap {
+      width: 180px;
+      height: 3px;
+      background: var(--border);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+
+    #loading-bar {
+      height: 100%;
+      width: 0%;
+      background: #534AB7;
+      border-radius: 2px;
+      transition: width 0.1s;
+    }
+
+    /* ── Details panel ─────────────────────────────────────────────────── */
+    #details-panel {
+      width: var(--detail-w);
+      flex-shrink: 0;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      overflow-y: auto;
+      overflow-x: hidden;
+      transition: width 0.2s ease, border-left-width 0.2s ease;
+    }
+
+    #details-panel.closed {
+      width: 0;
+      border-left-width: 0;
+      overflow: hidden;
+    }
+
+    #details-panel::-webkit-scrollbar { width: 4px; }
+    #details-panel::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    #details-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px 0;
+    }
+
+    #details-header-label {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      color: var(--text-tertiary);
+    }
+
+    #close-btn {
+      font-size: 11px;
+      color: var(--text-tertiary);
+      cursor: pointer;
+      background: none;
+      border: none;
+      padding: 0;
+    }
+    #close-btn:hover { color: var(--text); }
+
+    #details-body { padding: 12px 16px 20px; }
+
+    .detail-badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 500;
+      padding: 2px 8px;
+      border-radius: 4px;
+      margin-bottom: 8px;
+    }
+
+    .detail-node-name {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text);
+      line-height: 1.3;
+      margin-bottom: 3px;
+    }
+
+    .detail-node-id {
+      font-size: 10px;
+      font-family: monospace;
+      color: var(--text-tertiary);
+      margin-bottom: 10px;
+    }
+
+    .detail-description {
+      font-size: 12px;
+      color: var(--text-secondary);
+      line-height: 1.6;
+      margin-bottom: 14px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border-light);
+    }
+
+    .detail-section-label {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      color: var(--text-tertiary);
+      margin: 14px 0 8px;
+    }
+
+    .props-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .props-table tr { border-bottom: 1px solid var(--border-light); }
+    .props-table tr:last-child { border-bottom: none; }
+
+    .props-table td {
+      padding: 5px 0;
+      font-size: 12px;
+      vertical-align: top;
+    }
+
+    .prop-key {
+      color: var(--text-tertiary);
+      padding-right: 10px;
+      white-space: nowrap;
+      width: 40%;
+    }
+
+    .prop-val {
+      color: var(--text-secondary);
+      word-break: break-word;
+    }
+
+    .conn-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+
+    .detail-external-link {
+      display: block;
+      font-size: 12px;
+      color: var(--accent);
+      text-decoration: none;
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border-light);
+    }
+    .detail-external-link:hover { text-decoration: underline; }
+  </style>
+</head>
+
+<body>
+
+  <!-- ── Header ──────────────────────────────────────────────────────── -->
+  <header id="app-header">
+    <span id="app-title">Knowledge Graph Explorer</span>
+    <div id="header-divider"></div>
+    <span id="disease-label">Loading...</span>
+    <div id="header-counts"></div>
+    <div id="header-actions">
+      <button class="action-btn" onclick="resetView()">Fit to screen</button>
+      <button class="action-btn" id="btn-physics" onclick="togglePhysics()">Pause layout</button>
+      <button class="action-btn" onclick="exportPNG()">Export PNG</button>
+    </div>
+  </header>
+
+  <!-- ── App body ────────────────────────────────────────────────────── -->
+  <div id="app-body">
+
+    <!-- ── Sidebar ─────────────────────────────────────────────────── -->
+    <aside id="sidebar">
+
+      <!-- Disease card -->
+      <div class="sidebar-section">
+        <div class="section-label">Disease</div>
+        <div id="disease-name"></div>
+        <div id="disease-id"></div>
+        <div id="disease-desc"></div>
+        <button id="desc-toggle" onclick="toggleDescription()">Read more</button>
+        <a  id="disease-external" href="#" target="_blank" rel="noopener" style="display:none">
+          View in MONDO
+        </a>
+      </div>
+
+      <!-- Node type filters -->
+      <div class="sidebar-section">
+        <div class="section-label">Node types</div>
+        <div id="node-filter-list"></div>
+      </div>
+
+      <!-- Relationship type filters -->
+      <div class="sidebar-section">
+        <div class="section-label">Relationships</div>
+        <div id="edge-filter-list"></div>
+      </div>
+
+      <!-- Search -->
+      <div class="sidebar-section">
+        <div class="section-label">Search</div>
+        <input id="search-input" type="text" placeholder="Search by name...">
+        <div id="search-hint"></div>
+      </div>
+
+      <!-- View controls -->
+      <div class="sidebar-section">
+        <div class="section-label">View</div>
+        <button class="ctrl-btn" onclick="resetView()">Fit graph to screen</button>
+        <button class="ctrl-btn" id="btn-physics-sidebar" onclick="togglePhysics()">Pause layout animation</button>
+      </div>
+
+    </aside>
+
+    <!-- ── Graph canvas ─────────────────────────────────────────────── -->
+    <main id="canvas-wrap">
+      <div id="graph-canvas"></div>
+
+      <!-- Shown during the initial physics stabilization pass -->
+      <div id="loading-overlay">
+        <div id="loading-label">Laying out graph...</div>
+        <div id="loading-bar-wrap">
+          <div id="loading-bar"></div>
+        </div>
+      </div>
+    </main>
+
+    <!-- ── Details panel (hidden until a node is clicked) ───────────── -->
+    <aside id="details-panel" class="closed">
+      <div id="details-header">
+        <span id="details-header-label">Node details</span>
+        <button id="close-btn" onclick="closeDetails()">Close</button>
+      </div>
+      <div id="details-body"></div>
+    </aside>
+
+  </div><!-- end app-body -->
+
+
+  <script>
+    /*
+     * Graph data is injected by the Python script.
+     * Shape: { meta: {...}, nodes: [...], edges: [...] }
+     * See disease_subgraph.py for the full schema.
+     */
+    const GRAPH_DATA = {"meta": {"title": "Alzheimer disease", "disease_id": "MONDO_0004975", "description": "A progressive, neurodegenerative disease characterized by loss of function and death of nerve cells in several areas of the brain leading to loss of cognitive function such as memory and language.", "counts": {"DIS": 1, "DRG": 315, "GEN": 25, "PHE": 16}, "edge_counts": {"INDICATION": 313, "CONTRAINDICATION": 2, "ASSOCIATED_WITH": 25, "PHENOTYPE_PRESENT": 20}}, "nodes": [{"id": "MONDO_0004975", "label": "Alzheimer disease", "type": "DIS", "size": 36, "props": {"description": "A progressive, neurodegenerative disease characterized by loss of function and death of nerve cells in several areas of the brain leading to loss of cognitive function such as memory and language.", "xrefs": "MESH:D000544, DOID:10652, Orphanet:238616, SCTID:142811000119104, ICD9:290.1, HP:0002511, MEDGEN:1853, UMLS:C0002395, ICD10CM:G30, icd11.foundation:1611724421"}}, {"id": "CHEMBL1017", "label": "TELMISARTAN", "type": "DRG", "size": 16, "props": {"full_name": "TELMISARTAN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1023", "label": "BEXAROTENE", "type": "DRG", "size": 16, "props": {"full_name": "BEXAROTENE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL103", "label": "PROGESTERONE", "type": "DRG", "size": 16, "props": {"full_name": "PROGESTERONE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL10316", "label": "IDAZOXAN", "type": "DRG", "size": 16, "props": {"full_name": "IDAZOXAN", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL106", "label": "FLUCONAZOLE", "type": "DRG", "size": 16, "props": {"full_name": "FLUCONAZOLE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1064", "label": "SIMVASTATIN", "type": "DRG", "size": 16, "props": {"full_name": "SIMVASTATIN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1076903", "label": "VARENICLINE", "type": "DRG", "size": 16, "props": {"full_name": "VARENICLINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1083390", "label": "INTEPIRDINE", "type": "DRG", "size": 16, "props": {"full_name": "INTEPIRDINE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL1083659", "label": "SUVOREXANT", "type": "DRG", "size": 16, "props": {"full_name": "SUVOREXANT", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1086863", "label": "FLUDEOXYGLUCOSE", "type": "DRG", "size": 16, "props": {"full_name": "FLUDEOXYGLUCOSE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL109", "label": "VALPROIC ACID", "type": "DRG", "size": 16, "props": {"full_name": "VALPROIC ACID", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1090771", "label": "AVAGACESTAT", "type": "DRG", "size": 16, "props": {"full_name": "AVAGACESTAT", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL1092067", "label": "FLUDEOXYGLUCOSE F 18", "type": "DRG", "size": 16, "props": {"full_name": "FLUDEOXYGLUCOSE F 18", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1112", "label": "ARIPIPRAZOLE", "type": "DRG", "size": 16, "props": {"full_name": "ARIPIPRAZOLE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL112797", "label": "SGS-742", "type": "DRG", "size": 16, "props": {"full_name": "SGS-742", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL11298", "label": "SERINE", "type": "DRG", "size": 16, "props": {"full_name": "SERINE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL113", "label": "CAFFEINE", "type": "DRG", "size": 16, "props": {"full_name": "CAFFEINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1131", "label": "ACITRETIN", "type": "DRG", "size": 16, "props": {"full_name": "ACITRETIN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1140", "label": "NIACINAMIDE", "type": "DRG", "size": 16, "props": {"full_name": "NIACINAMIDE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL116438", "label": "CURCUMIN", "type": "DRG", "size": 16, "props": {"full_name": "CURCUMIN", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL118", "label": "CELECOXIB", "type": "DRG", "size": 16, "props": {"full_name": "CELECOXIB", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL119385", "label": "NEFLAMAPIMOD", "type": "DRG", "size": 16, "props": {"full_name": "NEFLAMAPIMOD", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL1200574", "label": "SODIUM CHLORIDE", "type": "DRG", "size": 16, "props": {"full_name": "SODIUM CHLORIDE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1200680", "label": "SELENIUM SULFIDE", "type": "DRG", "size": 16, "props": {"full_name": "SELENIUM SULFIDE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1200699", "label": "DOXYCYCLINE", "type": "DRG", "size": 16, "props": {"full_name": "DOXYCYCLINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1200711", "label": "OMEGA-3-ACID ETHYL ES.", "type": "DRG", "size": 16, "props": {"full_name": "OMEGA-3-ACID ETHYL ESTERS", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1200775", "label": "LEUPROLIDE ACETATE", "type": "DRG", "size": 16, "props": {"full_name": "LEUPROLIDE ACETATE", "drug_type": "Protein", "approved": "Yes"}}, {"id": "CHEMBL1200806", "label": "NAPROXEN SODIUM", "type": "DRG", "size": 16, "props": {"full_name": "NAPROXEN SODIUM", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1200826", "label": "LITHIUM CARBONATE", "type": "DRG", "size": 16, "props": {"full_name": "LITHIUM CARBONATE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1200904", "label": "SELEGILINE HYDROCHLOR.", "type": "DRG", "size": 16, "props": {"full_name": "SELEGILINE HYDROCHLORIDE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1201066", "label": "VENLAFAXINE HYDROCHLO.", "type": "DRG", "size": 16, "props": {"full_name": "VENLAFAXINE HYDROCHLORIDE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1201168", "label": "ISOCARBOXAZID", "type": "DRG", "size": 16, "props": {"full_name": "ISOCARBOXAZID", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1201199", "label": "LEUPROLIDE", "type": "DRG", "size": 16, "props": {"full_name": "LEUPROLIDE", "drug_type": "Protein", "approved": "Yes"}}, {"id": "CHEMBL1201438", "label": "ALDESLEUKIN", "type": "DRG", "size": 16, "props": {"full_name": "ALDESLEUKIN", "drug_type": "Protein", "approved": "Yes"}}, {"id": "CHEMBL1201451", "label": "ALBUMIN HUMAN", "type": "DRG", "size": 16, "props": {"full_name": "ALBUMIN HUMAN", "drug_type": "Protein", "approved": "Yes"}}, {"id": "CHEMBL1201485", "label": "SOYBEAN OIL", "type": "DRG", "size": 16, "props": {"full_name": "SOYBEAN OIL", "drug_type": "Unknown", "approved": "Yes"}}, {"id": "CHEMBL1201496", "label": "INSULIN ASPART", "type": "DRG", "size": 16, "props": {"full_name": "INSULIN ASPART", "drug_type": "Protein", "approved": "Yes"}}, {"id": "CHEMBL1201519", "label": "VITAMIN K", "type": "DRG", "size": 16, "props": {"full_name": "VITAMIN K", "drug_type": "Unknown", "approved": "Yes"}}, {"id": "CHEMBL1201562", "label": "INTERFERON BETA-1A", "type": "DRG", "size": 16, "props": {"full_name": "INTERFERON BETA-1A", "drug_type": "Protein", "approved": "Yes"}}, {"id": "CHEMBL1201567", "label": "FILGRASTIM", "type": "DRG", "size": 16, "props": {"full_name": "FILGRASTIM", "drug_type": "Protein", "approved": "Yes"}}, {"id": "CHEMBL1201572", "label": "ETANERCEPT", "type": "DRG", "size": 16, "props": {"full_name": "ETANERCEPT", "drug_type": "Protein", "approved": "Yes"}}, {"id": "CHEMBL1201599", "label": "HUMAN IMMUNOGLOBULIN G", "type": "DRG", "size": 16, "props": {"full_name": "HUMAN IMMUNOGLOBULIN G", "drug_type": "Unknown", "approved": "Yes"}}, {"id": "CHEMBL1201613", "label": "INSULIN GLULISINE", "type": "DRG", "size": 16, "props": {"full_name": "INSULIN GLULISINE", "drug_type": "Protein", "approved": "Yes"}}, {"id": "CHEMBL1201649", "label": "ESTROGENS, CONJUGATED", "type": "DRG", "size": 16, "props": {"full_name": "ESTROGENS, CONJUGATED", "drug_type": "Unknown", "approved": "Yes"}}, {"id": "CHEMBL1201670", "label": "SARGRAMOSTIM", "type": "DRG", "size": 16, "props": {"full_name": "SARGRAMOSTIM", "drug_type": "Protein", "approved": "Yes"}}, {"id": "CHEMBL1201774", "label": "SAPROPTERIN", "type": "DRG", "size": 16, "props": {"full_name": "SAPROPTERIN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL121", "label": "ROSIGLITAZONE", "type": "DRG", "size": 16, "props": {"full_name": "ROSIGLITAZONE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL122", "label": "ROFECOXIB", "type": "DRG", "size": 16, "props": {"full_name": "ROFECOXIB", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1222251", "label": "INOSITOL", "type": "DRG", "size": 16, "props": {"full_name": "INOSITOL", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL1236395", "label": "TREHALOSE", "type": "DRG", "size": 16, "props": {"full_name": "TREHALOSE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL1236802", "label": "XENON", "type": "DRG", "size": 16, "props": {"full_name": "XENON", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1255901", "label": "HUPERZINE A", "type": "DRG", "size": 16, "props": {"full_name": "HUPERZINE A", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL1256786", "label": "FORMOTEROL", "type": "DRG", "size": 16, "props": {"full_name": "FORMOTEROL", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL127071", "label": "POZANICLINE", "type": "DRG", "size": 16, "props": {"full_name": "POZANICLINE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL1276308", "label": "MIFEPRISTONE", "type": "DRG", "size": 16, "props": {"full_name": "MIFEPRISTONE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1277001", "label": "MIBAMPATOR", "type": "DRG", "size": 16, "props": {"full_name": "MIBAMPATOR", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL1286", "label": "LEVETIRACETAM", "type": "DRG", "size": 16, "props": {"full_name": "LEVETIRACETAM", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1303", "label": "ROTIGOTINE", "type": "DRG", "size": 16, "props": {"full_name": "ROTIGOTINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL130880", "label": "IPIDACRINE", "type": "DRG", "size": 16, "props": {"full_name": "IPIDACRINE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL134713", "label": "GTS-21", "type": "DRG", "size": 16, "props": {"full_name": "GTS-21", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL135", "label": "ESTRADIOL", "type": "DRG", "size": 16, "props": {"full_name": "ESTRADIOL", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1364", "label": "PYRIDOXINE", "type": "DRG", "size": 16, "props": {"full_name": "PYRIDOXINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1373", "label": "MODAFINIL", "type": "DRG", "size": 16, "props": {"full_name": "MODAFINIL", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1378", "label": "THIETHYLPERAZINE", "type": "DRG", "size": 16, "props": {"full_name": "THIETHYLPERAZINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1406148", "label": "TRICAPRILIN", "type": "DRG", "size": 16, "props": {"full_name": "TRICAPRILIN", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL141", "label": "LAMIVUDINE", "type": "DRG", "size": 16, "props": {"full_name": "LAMIVUDINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1421", "label": "DASATINIB", "type": "DRG", "size": 16, "props": {"full_name": "DASATINIB", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL14249", "label": "ADENOSINE TRIPHOSPHATE", "type": "DRG", "size": 16, "props": {"full_name": "ADENOSINE TRIPHOSPHATE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL1433", "label": "DOXYCYCLINE ANHYDROUS", "type": "DRG", "size": 16, "props": {"full_name": "DOXYCYCLINE ANHYDROUS", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1464", "label": "WARFARIN", "type": "DRG", "size": 16, "props": {"full_name": "WARFARIN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL146624", "label": "MITOGLITAZONE", "type": "DRG", "size": 16, "props": {"full_name": "MITOGLITAZONE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL1485", "label": "ARGININE", "type": "DRG", "size": 16, "props": {"full_name": "ARGININE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL1487", "label": "ATORVASTATIN", "type": "DRG", "size": 16, "props": {"full_name": "ATORVASTATIN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL149082", "label": "TRAMIPROSATE", "type": "DRG", "size": 16, "props": {"full_name": "TRAMIPROSATE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL1503", "label": "OMEPRAZOLE", "type": "DRG", "size": 16, "props": {"full_name": "OMEPRAZOLE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1508", "label": "ESCITALOPRAM", "type": "DRG", "size": 16, "props": {"full_name": "ESCITALOPRAM", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1512580", "label": "XALIPRODEN", "type": "DRG", "size": 16, "props": {"full_name": "XALIPRODEN", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL1536", "label": "ERGOCALCIFEROL", "type": "DRG", "size": 16, "props": {"full_name": "ERGOCALCIFEROL", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL154", "label": "NAPROXEN", "type": "DRG", "size": 16, "props": {"full_name": "NAPROXEN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL154111", "label": "SALSALATE", "type": "DRG", "size": 16, "props": {"full_name": "SALSALATE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1555", "label": "GALANTAMINE HYDROBROM.", "type": "DRG", "size": 16, "props": {"full_name": "GALANTAMINE HYDROBROMIDE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1569487", "label": "LORNOXICAM", "type": "DRG", "size": 16, "props": {"full_name": "LORNOXICAM", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL157101", "label": "KETOCONAZOLE", "type": "DRG", "size": 16, "props": {"full_name": "KETOCONAZOLE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1581", "label": "PERINDOPRIL", "type": "DRG", "size": 16, "props": {"full_name": "PERINDOPRIL", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1617", "label": "RIFAXIMIN", "type": "DRG", "size": 16, "props": {"full_name": "RIFAXIMIN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1622", "label": "FOLIC ACID", "type": "DRG", "size": 16, "props": {"full_name": "FOLIC ACID", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL165", "label": "RESVERATROL", "type": "DRG", "size": 16, "props": {"full_name": "RESVERATROL", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL1678", "label": "DONEPEZIL HYDROCHLORI.", "type": "DRG", "size": 16, "props": {"full_name": "DONEPEZIL HYDROCHLORIDE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1697733", "label": "ACETYLCARNITINE", "type": "DRG", "size": 16, "props": {"full_name": "ACETYLCARNITINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1699", "label": "MEMANTINE HYDROCHLORI.", "type": "DRG", "size": 16, "props": {"full_name": "MEMANTINE HYDROCHLORIDE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1702", "label": "ATOMOXETINE HYDROCHLO.", "type": "DRG", "size": 16, "props": {"full_name": "ATOMOXETINE HYDROCHLORIDE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1743004", "label": "CRENEZUMAB", "type": "DRG", "size": 16, "props": {"full_name": "CRENEZUMAB", "drug_type": "Antibody", "approved": "No"}}, {"id": "CHEMBL1743007", "label": "DARATUMUMAB", "type": "DRG", "size": 16, "props": {"full_name": "DARATUMUMAB", "drug_type": "Antibody", "approved": "Yes"}}, {"id": "CHEMBL1743025", "label": "GANTENERUMAB", "type": "DRG", "size": 16, "props": {"full_name": "GANTENERUMAB", "drug_type": "Antibody", "approved": "No"}}, {"id": "CHEMBL1743058", "label": "PONEZUMAB", "type": "DRG", "size": 16, "props": {"full_name": "PONEZUMAB", "drug_type": "Antibody", "approved": "No"}}, {"id": "CHEMBL1743072", "label": "SOLANEZUMAB", "type": "DRG", "size": 16, "props": {"full_name": "SOLANEZUMAB", "drug_type": "Antibody", "approved": "No"}}, {"id": "CHEMBL1774461", "label": "FLORBETAPIR F 18", "type": "DRG", "size": 16, "props": {"full_name": "FLORBETAPIR F 18", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1794791", "label": "OXALOACETATE", "type": "DRG", "size": 16, "props": {"full_name": "OXALOACETATE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL188462", "label": "ISPRONICLINE", "type": "DRG", "size": 16, "props": {"full_name": "ISPRONICLINE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL190083", "label": "TARENFLURBIL", "type": "DRG", "size": 16, "props": {"full_name": "TARENFLURBIL", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL1908391", "label": "MASITINIB", "type": "DRG", "size": 16, "props": {"full_name": "MASITINIB", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1908906", "label": "FLORBETABEN", "type": "DRG", "size": 16, "props": {"full_name": "FLORBETABEN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1908919", "label": "FLORBETAPIR", "type": "DRG", "size": 16, "props": {"full_name": "FLORBETAPIR", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL191083", "label": "METHYLENE BLUE CATION", "type": "DRG", "size": 16, "props": {"full_name": "METHYLENE BLUE CATION", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1951865", "label": "CMS-121", "type": "DRG", "size": 16, "props": {"full_name": "CMS-121", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL198877", "label": "AUS-131", "type": "DRG", "size": 16, "props": {"full_name": "AUS-131", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2042122", "label": "FLUTEMETAMOL F 18", "type": "DRG", "size": 16, "props": {"full_name": "FLUTEMETAMOL F 18", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL2048308", "label": "FLUTAFURANOL", "type": "DRG", "size": 16, "props": {"full_name": "FLUTAFURANOL", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL207538", "label": "BREXANOLONE", "type": "DRG", "size": 16, "props": {"full_name": "BREXANOLONE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL2087337", "label": "VELUSETRAG", "type": "DRG", "size": 16, "props": {"full_name": "VELUSETRAG", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2095209", "label": "ICOSAPENT ETHYL", "type": "DRG", "size": 16, "props": {"full_name": "ICOSAPENT ETHYL", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL2103849", "label": "UDENAFIL", "type": "DRG", "size": 16, "props": {"full_name": "UDENAFIL", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2103880", "label": "CERLAPIRDINE", "type": "DRG", "size": 16, "props": {"full_name": "CERLAPIRDINE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2104981", "label": "RILAPLADIB", "type": "DRG", "size": 16, "props": {"full_name": "RILAPLADIB", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2105613", "label": "DIVALPROEX SODIUM", "type": "DRG", "size": 16, "props": {"full_name": "DIVALPROEX SODIUM", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL2105760", "label": "BREXPIPRAZOLE", "type": "DRG", "size": 16, "props": {"full_name": "BREXPIPRAZOLE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL2106411", "label": "EPICRIPTINE", "type": "DRG", "size": 16, "props": {"full_name": "EPICRIPTINE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2107349", "label": "LECOZOTAN HYDROCHLORI.", "type": "DRG", "size": 16, "props": {"full_name": "LECOZOTAN HYDROCHLORIDE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2107767", "label": "PALIRODEN", "type": "DRG", "size": 16, "props": {"full_name": "PALIRODEN", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2107801", "label": "RESEQUINIL", "type": "DRG", "size": 16, "props": {"full_name": "RESEQUINIL", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2108058", "label": "VANUTIDE CRIDIFICAR", "type": "DRG", "size": 16, "props": {"full_name": "VANUTIDE CRIDIFICAR", "drug_type": "Protein", "approved": "No"}}, {"id": "CHEMBL2108308", "label": "TERTOMOTIDE", "type": "DRG", "size": 16, "props": {"full_name": "TERTOMOTIDE", "drug_type": "Protein", "approved": "No"}}, {"id": "CHEMBL2108328", "label": "AMILOMOTIDE", "type": "DRG", "size": 16, "props": {"full_name": "AMILOMOTIDE", "drug_type": "Protein", "approved": "No"}}, {"id": "CHEMBL2108466", "label": "GINKGO", "type": "DRG", "size": 16, "props": {"full_name": "GINKGO", "drug_type": "Unknown", "approved": "No"}}, {"id": "CHEMBL2108576", "label": "BAPINEUZUMAB", "type": "DRG", "size": 16, "props": {"full_name": "BAPINEUZUMAB", "drug_type": "Antibody", "approved": "No"}}, {"id": "CHEMBL2108724", "label": "SEMAGLUTIDE", "type": "DRG", "size": 16, "props": {"full_name": "SEMAGLUTIDE", "drug_type": "Protein", "approved": "Yes"}}, {"id": "CHEMBL2108813", "label": "WAX, EMULSIFYING", "type": "DRG", "size": 16, "props": {"full_name": "WAX, EMULSIFYING", "drug_type": "Unknown", "approved": "Yes"}}, {"id": "CHEMBL2108875", "label": "TETANUS TOXOID", "type": "DRG", "size": 16, "props": {"full_name": "TETANUS TOXOID", "drug_type": "Unknown", "approved": "No"}}, {"id": "CHEMBL2109219", "label": "PERTUSSIS VACCINE", "type": "DRG", "size": 16, "props": {"full_name": "PERTUSSIS VACCINE", "drug_type": "Unknown", "approved": "No"}}, {"id": "CHEMBL2109300", "label": "GSK933776", "type": "DRG", "size": 16, "props": {"full_name": "GSK933776", "drug_type": "Antibody", "approved": "No"}}, {"id": "CHEMBL2110563", "label": "CYANOCOBALAMIN", "type": "DRG", "size": 16, "props": {"full_name": "CYANOCOBALAMIN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL2110954", "label": "NERAMEXANE", "type": "DRG", "size": 16, "props": {"full_name": "NERAMEXANE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2111051", "label": "TALSACLIDINE", "type": "DRG", "size": 16, "props": {"full_name": "TALSACLIDINE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2111101", "label": "PIMAVANSERIN", "type": "DRG", "size": 16, "props": {"full_name": "PIMAVANSERIN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL2151197", "label": "PF-03654746", "type": "DRG", "size": 16, "props": {"full_name": "PF-03654746", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2151205", "label": "E-2212", "type": "DRG", "size": 16, "props": {"full_name": "E-2212", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2151437", "label": "AZD0328", "type": "DRG", "size": 16, "props": {"full_name": "AZD0328", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2151439", "label": "FACINICLINE", "type": "DRG", "size": 16, "props": {"full_name": "FACINICLINE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2151572", "label": "ENCENICLINE", "type": "DRG", "size": 16, "props": {"full_name": "ENCENICLINE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2158614", "label": "FLUTAFURANOL F 18", "type": "DRG", "size": 16, "props": {"full_name": "FLUTAFURANOL F 18", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL217092", "label": "SARACATINIB", "type": "DRG", "size": 16, "props": {"full_name": "SARACATINIB", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2177913", "label": "AZD-3839", "type": "DRG", "size": 16, "props": {"full_name": "AZD-3839", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2179105", "label": "EDELINONTRINE", "type": "DRG", "size": 16, "props": {"full_name": "EDELINONTRINE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2179529", "label": "AZD1446", "type": "DRG", "size": 16, "props": {"full_name": "AZD1446", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL218166", "label": "BIFEPRUNOX", "type": "DRG", "size": 16, "props": {"full_name": "BIFEPRUNOX", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2333941", "label": "LY-2811376", "type": "DRG", "size": 16, "props": {"full_name": "LY-2811376", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2387144", "label": "J147", "type": "DRG", "size": 16, "props": {"full_name": "J147", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2396989", "label": "LY-2886721", "type": "DRG", "size": 16, "props": {"full_name": "LY-2886721", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2448613", "label": "PIMAVANSERIN TARTRATE", "type": "DRG", "size": 16, "props": {"full_name": "PIMAVANSERIN TARTRATE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL25202", "label": "TAMIBAROTENE", "type": "DRG", "size": 16, "props": {"full_name": "TAMIBAROTENE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL255863", "label": "NILOTINIB", "type": "DRG", "size": 16, "props": {"full_name": "NILOTINIB", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL260829", "label": "NEFIRACETAM", "type": "DRG", "size": 16, "props": {"full_name": "NEFIRACETAM", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL263198", "label": "OCTAAMINOACRIDINE", "type": "DRG", "size": 16, "props": {"full_name": "OCTAAMINOACRIDINE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL276832", "label": "HYDRALAZINE", "type": "DRG", "size": 16, "props": {"full_name": "HYDRALAZINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL282468", "label": "CHOLINE CHLORIDE", "type": "DRG", "size": 16, "props": {"full_name": "CHOLINE CHLORIDE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL297453", "label": "EPIGALOCATECHIN GALLA.", "type": "DRG", "size": 16, "props": {"full_name": "EPIGALOCATECHIN GALLATE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL301265", "label": "PRAMIPEXOLE", "type": "DRG", "size": 16, "props": {"full_name": "PRAMIPEXOLE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL3039540", "label": "ADUCANUMAB", "type": "DRG", "size": 16, "props": {"full_name": "ADUCANUMAB", "drug_type": "Antibody", "approved": "Yes"}}, {"id": "CHEMBL3092650", "label": "GSK239512", "type": "DRG", "size": 16, "props": {"full_name": "GSK239512", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL3137323", "label": "ENCENICLINE HYDROCHLO.", "type": "DRG", "size": 16, "props": {"full_name": "ENCENICLINE HYDROCHLORIDE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL3183549", "label": "BENFOTIAMINE", "type": "DRG", "size": 16, "props": {"full_name": "BENFOTIAMINE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL3187683", "label": "ARUNDIC ACID", "type": "DRG", "size": 16, "props": {"full_name": "ARUNDIC ACID", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL32", "label": "MOXIFLOXACIN", "type": "DRG", "size": 16, "props": {"full_name": "MOXIFLOXACIN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL325424", "label": "ALEPLASININ", "type": "DRG", "size": 16, "props": {"full_name": "ALEPLASININ", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL3286580", "label": "IDALOPIRDINE", "type": "DRG", "size": 16, "props": {"full_name": "IDALOPIRDINE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL3301601", "label": "VERUBECESTAT", "type": "DRG", "size": 16, "props": {"full_name": "VERUBECESTAT", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL3306803", "label": "LUMATEPERONE", "type": "DRG", "size": 16, "props": {"full_name": "LUMATEPERONE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL3306918", "label": "PRX-03140", "type": "DRG", "size": 16, "props": {"full_name": "PRX-03140", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL3329435", "label": "PF-05212377", "type": "DRG", "size": 16, "props": {"full_name": "PF-05212377", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL33864", "label": "LIPOIC ACID, ALPHA", "type": "DRG", "size": 16, "props": {"full_name": "LIPOIC ACID, ALPHA", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL3421729", "label": "MEVIDALEN", "type": "DRG", "size": 16, "props": {"full_name": "MEVIDALEN", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL3544974", "label": "ASENAPINE MALEATE", "type": "DRG", "size": 16, "props": {"full_name": "ASENAPINE MALEATE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL3545029", "label": "ABT-288", "type": "DRG", "size": 16, "props": {"full_name": "ABT-288", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL3545157", "label": "TIDEGLUSIB", "type": "DRG", "size": 16, "props": {"full_name": "TIDEGLUSIB", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL3545166", "label": "DRINABANT", "type": "DRG", "size": 16, "props": {"full_name": "DRINABANT", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL3545176", "label": "DB959", "type": "DRG", "size": 16, "props": {"full_name": "DB959", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL3545231", "label": "ABT-126", "type": "DRG", "size": 16, "props": {"full_name": "ABT-126", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL3545232", "label": "AQW051", "type": "DRG", "size": 16, "props": {"full_name": "AQW051", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL3545253", "label": "FLORTAUCIPIR F 18", "type": "DRG", "size": 16, "props": {"full_name": "FLORTAUCIPIR F 18", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL3545367", "label": "LEMBOREXANT", "type": "DRG", "size": 16, "props": {"full_name": "LEMBOREXANT", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL3546271", "label": "FLORTAUCIPIR", "type": "DRG", "size": 16, "props": {"full_name": "FLORTAUCIPIR", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL356388", "label": "ETAZOLATE", "type": "DRG", "size": 16, "props": {"full_name": "ETAZOLATE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL3597971", "label": "SELTOREXANT", "type": "DRG", "size": 16, "props": {"full_name": "SELTOREXANT", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL3634561", "label": "GSK-2647544", "type": "DRG", "size": 16, "props": {"full_name": "GSK-2647544", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL3659477", "label": "VAROGLUTAMSTAT", "type": "DRG", "size": 16, "props": {"full_name": "VAROGLUTAMSTAT", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL3670800", "label": "LAZUCIRNON", "type": "DRG", "size": 16, "props": {"full_name": "LAZUCIRNON", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL367149", "label": "DOCONEXENT", "type": "DRG", "size": 16, "props": {"full_name": "DOCONEXENT", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL372205", "label": "LECOZOTAN", "type": "DRG", "size": 16, "props": {"full_name": "LECOZOTAN", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL374478", "label": "RIFAMPIN", "type": "DRG", "size": 16, "props": {"full_name": "RIFAMPIN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL3785197", "label": "OBICETRAPIB", "type": "DRG", "size": 16, "props": {"full_name": "OBICETRAPIB", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL3833321", "label": "LECANEMAB", "type": "DRG", "size": 16, "props": {"full_name": "LECANEMAB", "drug_type": "Antibody", "approved": "Yes"}}, {"id": "CHEMBL3916243", "label": "ATABECESTAT", "type": "DRG", "size": 16, "props": {"full_name": "ATABECESTAT", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL393220", "label": "ATORVASTATIN CALCIUM", "type": "DRG", "size": 16, "props": {"full_name": "ATORVASTATIN CALCIUM", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL3989690", "label": "TESOFENSINE", "type": "DRG", "size": 16, "props": {"full_name": "TESOFENSINE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL3989727", "label": "VITAMIN E", "type": "DRG", "size": 16, "props": {"full_name": "VITAMIN E", "drug_type": "Unknown", "approved": "Yes"}}, {"id": "CHEMBL3989929", "label": "AZELIRAGON", "type": "DRG", "size": 16, "props": {"full_name": "AZELIRAGON", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL3989948", "label": "LANABECESTAT", "type": "DRG", "size": 16, "props": {"full_name": "LANABECESTAT", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL3990042", "label": "GOSURANEMAB", "type": "DRG", "size": 16, "props": {"full_name": "GOSURANEMAB", "drug_type": "Antibody", "approved": "No"}}, {"id": "CHEMBL4078588", "label": "MK-7622", "type": "DRG", "size": 16, "props": {"full_name": "MK-7622", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4084119", "label": "LIRAGLUTIDE", "type": "DRG", "size": 16, "props": {"full_name": "LIRAGLUTIDE", "drug_type": "Protein", "approved": "Yes"}}, {"id": "CHEMBL4117187", "label": "MASUPIRDINE", "type": "DRG", "size": 16, "props": {"full_name": "MASUPIRDINE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4129018", "label": "MW-150", "type": "DRG", "size": 16, "props": {"full_name": "MW-150", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4204869", "label": "ELENBECESTAT", "type": "DRG", "size": 16, "props": {"full_name": "ELENBECESTAT", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4206492", "label": "OSORESNONTRINE", "type": "DRG", "size": 16, "props": {"full_name": "OSORESNONTRINE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL428880", "label": "CROMOLYN", "type": "DRG", "size": 16, "props": {"full_name": "CROMOLYN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL4297221", "label": "HYDROMETHYLTHIONINE M.", "type": "DRG", "size": 16, "props": {"full_name": "HYDROMETHYLTHIONINE MESYLATE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4297224", "label": "BLARCAMESINE", "type": "DRG", "size": 16, "props": {"full_name": "BLARCAMESINE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4297245", "label": "DONANEMAB", "type": "DRG", "size": 16, "props": {"full_name": "DONANEMAB", "drug_type": "Antibody", "approved": "No"}}, {"id": "CHEMBL4297256", "label": "ABT-384", "type": "DRG", "size": 16, "props": {"full_name": "ABT-384", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4297312", "label": "ORM-12741", "type": "DRG", "size": 16, "props": {"full_name": "ORM-12741", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4297367", "label": "CP-609754", "type": "DRG", "size": 16, "props": {"full_name": "CP-609754", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4297411", "label": "OCTAHYDROAMINOACRIDIN.", "type": "DRG", "size": 16, "props": {"full_name": "OCTAHYDROAMINOACRIDINE SUCCINATE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4297417", "label": "BUNTANETAP", "type": "DRG", "size": 16, "props": {"full_name": "BUNTANETAP", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4297437", "label": "ST-101", "type": "DRG", "size": 16, "props": {"full_name": "ST-101", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4297438", "label": "T-817 MALEATE", "type": "DRG", "size": 16, "props": {"full_name": "T-817 MALEATE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4297523", "label": "PIROMELATINE", "type": "DRG", "size": 16, "props": {"full_name": "PIROMELATINE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4297586", "label": "TRORILUZOLE", "type": "DRG", "size": 16, "props": {"full_name": "TRORILUZOLE", "drug_type": "Protein", "approved": "No"}}, {"id": "CHEMBL4297796", "label": "NERVE GROWTH FACTOR", "type": "DRG", "size": 16, "props": {"full_name": "NERVE GROWTH FACTOR", "drug_type": "Unknown", "approved": "No"}}, {"id": "CHEMBL4297817", "label": "QS-21", "type": "DRG", "size": 16, "props": {"full_name": "QS-21", "drug_type": "Unknown", "approved": "No"}}, {"id": "CHEMBL4297860", "label": "TILAVONEMAB", "type": "DRG", "size": 16, "props": {"full_name": "TILAVONEMAB", "drug_type": "Antibody", "approved": "No"}}, {"id": "CHEMBL4297884", "label": "PEPINEMAB", "type": "DRG", "size": 16, "props": {"full_name": "PEPINEMAB", "drug_type": "Antibody", "approved": "No"}}, {"id": "CHEMBL4298021", "label": "ZAGOTENEMAB", "type": "DRG", "size": 16, "props": {"full_name": "ZAGOTENEMAB", "drug_type": "Antibody", "approved": "No"}}, {"id": "CHEMBL4298060", "label": "SOY ISOFLAVONES", "type": "DRG", "size": 16, "props": {"full_name": "SOY ISOFLAVONES", "drug_type": "Unknown", "approved": "No"}}, {"id": "CHEMBL4298093", "label": "SEMORINEMAB", "type": "DRG", "size": 16, "props": {"full_name": "SEMORINEMAB", "drug_type": "Antibody", "approved": "No"}}, {"id": "CHEMBL429910", "label": "DAPAGLIFLOZIN", "type": "DRG", "size": 16, "props": {"full_name": "DAPAGLIFLOZIN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL4302089", "label": "T-817", "type": "DRG", "size": 16, "props": {"full_name": "T-817", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL433", "label": "VALPROATE SODIUM", "type": "DRG", "size": 16, "props": {"full_name": "VALPROATE SODIUM", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL449158", "label": "BRYOSTATIN 1", "type": "DRG", "size": 16, "props": {"full_name": "BRYOSTATIN 1", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4519121", "label": "MEVIDALEN HYDROXYBENZ.", "type": "DRG", "size": 16, "props": {"full_name": "MEVIDALEN HYDROXYBENZOATE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4541964", "label": "ZATOLMILAST", "type": "DRG", "size": 16, "props": {"full_name": "ZATOLMILAST", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL457", "label": "GEMFIBROZIL", "type": "DRG", "size": 16, "props": {"full_name": "GEMFIBROZIL", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL4571075", "label": "BMS-984923", "type": "DRG", "size": 16, "props": {"full_name": "BMS-984923", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4594269", "label": "BLARCAMESINE HYDROCHL.", "type": "DRG", "size": 16, "props": {"full_name": "BLARCAMESINE HYDROCHLORIDE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4594296", "label": "LAZUCIRNON HYDROCHLOR.", "type": "DRG", "size": 16, "props": {"full_name": "LAZUCIRNON HYDROCHLORIDE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4594351", "label": "TAK-071", "type": "DRG", "size": 16, "props": {"full_name": "TAK-071", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4594612", "label": "BEPRANEMAB", "type": "DRG", "size": 16, "props": {"full_name": "BEPRANEMAB", "drug_type": "Antibody", "approved": "No"}}, {"id": "CHEMBL463981", "label": "BEGACESTAT", "type": "DRG", "size": 16, "props": {"full_name": "BEGACESTAT", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4650230", "label": "SIMUFILAM", "type": "DRG", "size": 16, "props": {"full_name": "SIMUFILAM", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4650231", "label": "SIMUFILAM HYDROCHLORI.", "type": "DRG", "size": 16, "props": {"full_name": "SIMUFILAM HYDROCHLORIDE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4650287", "label": "SNK01", "type": "DRG", "size": 16, "props": {"full_name": "SNK01", "drug_type": "Cell", "approved": "No"}}, {"id": "CHEMBL4650301", "label": "VALILTRAMIPROSATE", "type": "DRG", "size": 16, "props": {"full_name": "VALILTRAMIPROSATE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4650397", "label": "GV-971", "type": "DRG", "size": 16, "props": {"full_name": "GV-971", "drug_type": "Unknown", "approved": "No"}}, {"id": "CHEMBL4650402", "label": "POSDINEMAB", "type": "DRG", "size": 16, "props": {"full_name": "POSDINEMAB", "drug_type": "Antibody", "approved": "No"}}, {"id": "CHEMBL468", "label": "THALIDOMIDE", "type": "DRG", "size": 16, "props": {"full_name": "THALIDOMIDE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL468154", "label": "SCYLLITOL", "type": "DRG", "size": 16, "props": {"full_name": "SCYLLITOL", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL476323", "label": "MK-0249", "type": "DRG", "size": 16, "props": {"full_name": "MK-0249", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4802155", "label": "VAFIDEMSTAT", "type": "DRG", "size": 16, "props": {"full_name": "VAFIDEMSTAT", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4802206", "label": "FK-962", "type": "DRG", "size": 16, "props": {"full_name": "FK-962", "drug_type": "Unknown", "approved": "No"}}, {"id": "CHEMBL4802208", "label": "PEGIPANERMIN", "type": "DRG", "size": 16, "props": {"full_name": "PEGIPANERMIN", "drug_type": "Protein", "approved": "No"}}, {"id": "CHEMBL4802252", "label": "FLORQUINITAU F18", "type": "DRG", "size": 16, "props": {"full_name": "FLORQUINITAU F18", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4804173", "label": "FLORQUINITAU", "type": "DRG", "size": 16, "props": {"full_name": "FLORQUINITAU", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL480558", "label": "GSI-136", "type": "DRG", "size": 16, "props": {"full_name": "GSI-136", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL493", "label": "BROMOCRIPTINE", "type": "DRG", "size": 16, "props": {"full_name": "BROMOCRIPTINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL50", "label": "QUERCETIN", "type": "DRG", "size": 16, "props": {"full_name": "QUERCETIN", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL501680", "label": "BILIRUBIN", "type": "DRG", "size": 16, "props": {"full_name": "BILIRUBIN", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL502", "label": "DONEPEZIL", "type": "DRG", "size": 16, "props": {"full_name": "DONEPEZIL", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL5095032", "label": "FACINICLINE HYDROCHLO.", "type": "DRG", "size": 16, "props": {"full_name": "FACINICLINE HYDROCHLORIDE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL5095213", "label": "FOSGONIMETON SODIUM", "type": "DRG", "size": 16, "props": {"full_name": "FOSGONIMETON SODIUM", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL5095230", "label": "ATUZAGINSTAT", "type": "DRG", "size": 16, "props": {"full_name": "ATUZAGINSTAT", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL5095251", "label": "LY-3372689", "type": "DRG", "size": 16, "props": {"full_name": "LY-3372689", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL5095377", "label": "TRONTINEMAB", "type": "DRG", "size": 16, "props": {"full_name": "TRONTINEMAB", "drug_type": "Antibody", "approved": "No"}}, {"id": "CHEMBL5095412", "label": "BUNTANETAP TARTRATE", "type": "DRG", "size": 16, "props": {"full_name": "BUNTANETAP TARTRATE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL5095419", "label": "FOSGONIMETON", "type": "DRG", "size": 16, "props": {"full_name": "FOSGONIMETON", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL5095482", "label": "DEBAMESTROCEL", "type": "DRG", "size": 16, "props": {"full_name": "DEBAMESTROCEL", "drug_type": "Cell", "approved": "No"}}, {"id": "CHEMBL5095484", "label": "REMTERNETUG", "type": "DRG", "size": 16, "props": {"full_name": "REMTERNETUG", "drug_type": "Antibody", "approved": "No"}}, {"id": "CHEMBL517427", "label": "NILVADIPINE", "type": "DRG", "size": 16, "props": {"full_name": "NILVADIPINE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL520733", "label": "SEMAGACESTAT", "type": "DRG", "size": 16, "props": {"full_name": "SEMAGACESTAT", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL521", "label": "IBUPROFEN", "type": "DRG", "size": 16, "props": {"full_name": "IBUPROFEN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL52440", "label": "DEXTROMETHORPHAN", "type": "DRG", "size": 16, "props": {"full_name": "DEXTROMETHORPHAN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL5314576", "label": "ICLEPERTIN", "type": "DRG", "size": 16, "props": {"full_name": "ICLEPERTIN", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL5314620", "label": "ZAGOCIGUAT", "type": "DRG", "size": 16, "props": {"full_name": "ZAGOCIGUAT", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL5314924", "label": "MK-8189", "type": "DRG", "size": 16, "props": {"full_name": "MK-8189", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL5314959", "label": "HTL-9936", "type": "DRG", "size": 16, "props": {"full_name": "HTL-9936", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL54", "label": "HALOPERIDOL", "type": "DRG", "size": 16, "props": {"full_name": "HALOPERIDOL", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL542541", "label": "HYDRALAZINE HYDROCHLO.", "type": "DRG", "size": 16, "props": {"full_name": "HYDRALAZINE HYDROCHLORIDE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL547", "label": "ISOTRETINOIN", "type": "DRG", "size": 16, "props": {"full_name": "ISOTRETINOIN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL549963", "label": "HYDROMETHYLTHIONINE", "type": "DRG", "size": 16, "props": {"full_name": "HYDROMETHYLTHIONINE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL550495", "label": "METHYLENE BLUE", "type": "DRG", "size": 16, "props": {"full_name": "METHYLENE BLUE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL55643", "label": "COPPER", "type": "DRG", "size": 16, "props": {"full_name": "COPPER", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL559478", "label": "SSR180711", "type": "DRG", "size": 16, "props": {"full_name": "SSR180711", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL566752", "label": "FLORBETABEN F18", "type": "DRG", "size": 16, "props": {"full_name": "FLORBETABEN F18", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL569713", "label": "SCOPOLAMINE", "type": "DRG", "size": 16, "props": {"full_name": "SCOPOLAMINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL577294", "label": "2-HYDROXYPROPYL-BETA-.", "type": "DRG", "size": 16, "props": {"full_name": "2-HYDROXYPROPYL-BETA-CYCLODEXTRIN", "drug_type": "Oligosaccharide", "approved": "No"}}, {"id": "CHEMBL579205", "label": "FLUTEMETAMOL", "type": "DRG", "size": 16, "props": {"full_name": "FLUTEMETAMOL", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL580", "label": "LORAZEPAM", "type": "DRG", "size": 16, "props": {"full_name": "LORAZEPAM", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL589390", "label": "LATREPIRDINE", "type": "DRG", "size": 16, "props": {"full_name": "LATREPIRDINE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL592868", "label": "ESTROGEN", "type": "DRG", "size": 16, "props": {"full_name": "ESTROGEN", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL595", "label": "PIOGLITAZONE", "type": "DRG", "size": 16, "props": {"full_name": "PIOGLITAZONE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL6", "label": "INDOMETHACIN", "type": "DRG", "size": 16, "props": {"full_name": "INDOMETHACIN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL600", "label": "ACETYLCYSTEINE", "type": "DRG", "size": 16, "props": {"full_name": "ACETYLCYSTEINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL621", "label": "TRAZODONE", "type": "DRG", "size": 16, "props": {"full_name": "TRAZODONE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL635", "label": "PREDNISONE", "type": "DRG", "size": 16, "props": {"full_name": "PREDNISONE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL636", "label": "RIVASTIGMINE", "type": "DRG", "size": 16, "props": {"full_name": "RIVASTIGMINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL637", "label": "VENLAFAXINE", "type": "DRG", "size": 16, "props": {"full_name": "VENLAFAXINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL641", "label": "ATOMOXETINE", "type": "DRG", "size": 16, "props": {"full_name": "ATOMOXETINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL64391", "label": "ITRACONAZOLE", "type": "DRG", "size": 16, "props": {"full_name": "ITRACONAZOLE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL655", "label": "MIDAZOLAM", "type": "DRG", "size": 16, "props": {"full_name": "MIDAZOLAM", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL659", "label": "GALANTAMINE", "type": "DRG", "size": 16, "props": {"full_name": "GALANTAMINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL717", "label": "MEDROXYPROGESTERONE A.", "type": "DRG", "size": 16, "props": {"full_name": "MEDROXYPROGESTERONE ACETATE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL744", "label": "RILUZOLE", "type": "DRG", "size": 16, "props": {"full_name": "RILUZOLE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL773", "label": "GLYCINE", "type": "DRG", "size": 16, "props": {"full_name": "GLYCINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL778", "label": "DEXMEDETOMIDINE", "type": "DRG", "size": 16, "props": {"full_name": "DEXMEDETOMIDINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL787", "label": "MONTELUKAST", "type": "DRG", "size": 16, "props": {"full_name": "MONTELUKAST", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL796", "label": "METHYLPHENIDATE", "type": "DRG", "size": 16, "props": {"full_name": "METHYLPHENIDATE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL807", "label": "MEMANTINE", "type": "DRG", "size": 16, "props": {"full_name": "MEMANTINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL81", "label": "RALOXIFENE", "type": "DRG", "size": 16, "props": {"full_name": "RALOXIFENE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL85", "label": "RISPERIDONE", "type": "DRG", "size": 16, "props": {"full_name": "RISPERIDONE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL862", "label": "GUANFACINE", "type": "DRG", "size": 16, "props": {"full_name": "GUANFACINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL887", "label": "RASAGILINE", "type": "DRG", "size": 16, "props": {"full_name": "RASAGILINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL894", "label": "BUPROPION", "type": "DRG", "size": 16, "props": {"full_name": "BUPROPION", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL95", "label": "TACRINE", "type": "DRG", "size": 16, "props": {"full_name": "TACRINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL972", "label": "SELEGILINE", "type": "DRG", "size": 16, "props": {"full_name": "SELEGILINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL98", "label": "VORINOSTAT", "type": "DRG", "size": 16, "props": {"full_name": "VORINOSTAT", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "DRUGBANK:DB12274", "label": "Aducanumab", "type": "DRG", "size": 16, "props": {"full_name": "Aducanumab", "approved": "No"}}, {"id": "DRUGBANK:DB14580", "label": "Lecanemab", "type": "DRG", "size": 16, "props": {"full_name": "Lecanemab", "approved": "No"}}, {"id": "ENSG00000001167", "label": "NFYA", "type": "GEN", "size": 14, "props": {"full_name": "nuclear transcription factor Y subunit alpha", "biotype": "protein_coding"}}, {"id": "ENSG00000002587", "label": "HS3ST1", "type": "GEN", "size": 14, "props": {"full_name": "heparan sulfate-glucosamine 3-sulfotransferase 1", "biotype": "protein_coding"}}, {"id": "ENSG00000006576", "label": "PHTF2", "type": "GEN", "size": 14, "props": {"full_name": "putative homeodomain transcription factor 2", "biotype": "protein_coding"}}, {"id": "ENSG00000008283", "label": "CYB561", "type": "GEN", "size": 14, "props": {"full_name": "cytochrome b561", "biotype": "protein_coding"}}, {"id": "ENSG00000012223", "label": "LTF", "type": "GEN", "size": 14, "props": {"full_name": "lactotransferrin", "biotype": "protein_coding"}}, {"id": "ENSG00000013293", "label": "SLC7A14", "type": "GEN", "size": 14, "props": {"full_name": "solute carrier family 7 member 14", "biotype": "protein_coding"}}, {"id": "ENSG00000015133", "label": "CCDC88C", "type": "GEN", "size": 14, "props": {"full_name": "coiled-coil domain containing 88C", "biotype": "protein_coding"}}, {"id": "ENSG00000016082", "label": "ISL1", "type": "GEN", "size": 14, "props": {"full_name": "ISL LIM homeobox 1", "biotype": "protein_coding"}}, {"id": "ENSG00000016490", "label": "CLCA1", "type": "GEN", "size": 14, "props": {"full_name": "chloride channel accessory 1", "biotype": "protein_coding"}}, {"id": "ENSG00000017427", "label": "IGF1", "type": "GEN", "size": 14, "props": {"full_name": "insulin like growth factor 1", "biotype": "protein_coding"}}, {"id": "ENSG00000020256", "label": "ZFP64", "type": "GEN", "size": 14, "props": {"full_name": "ZFP64 zinc finger protein", "biotype": "protein_coding"}}, {"id": "ENSG00000029725", "label": "RABEP1", "type": "GEN", "size": 14, "props": {"full_name": "rabaptin, RAB GTPase binding effector protein 1", "biotype": "protein_coding"}}, {"id": "ENSG00000041802", "label": "LSG1", "type": "GEN", "size": 14, "props": {"full_name": "large 60S subunit nuclear export GTPase 1", "biotype": "protein_coding"}}, {"id": "ENSG00000041982", "label": "TNC", "type": "GEN", "size": 14, "props": {"full_name": "tenascin C", "biotype": "protein_coding"}}, {"id": "ENSG00000047249", "label": "ATP6V1H", "type": "GEN", "size": 14, "props": {"full_name": "ATPase H+ transporting V1 subunit H", "biotype": "protein_coding"}}, {"id": "ENSG00000052344", "label": "PRSS8", "type": "GEN", "size": 14, "props": {"full_name": "serine protease 8", "biotype": "protein_coding"}}, {"id": "ENSG00000054611", "label": "TBC1D22A", "type": "GEN", "size": 14, "props": {"full_name": "TBC1 domain family member 22A", "biotype": "protein_coding"}}, {"id": "ENSG00000055950", "label": "MRPL43", "type": "GEN", "size": 14, "props": {"full_name": "mitochondrial ribosomal protein L43", "biotype": "protein_coding"}}, {"id": "ENSG00000058091", "label": "CDK14", "type": "GEN", "size": 14, "props": {"full_name": "cyclin dependent kinase 14", "biotype": "protein_coding"}}, {"id": "ENSG00000058866", "label": "DGKG", "type": "GEN", "size": 14, "props": {"full_name": "diacylglycerol kinase gamma", "biotype": "protein_coding"}}, {"id": "ENSG00000060069", "label": "CTDP1", "type": "GEN", "size": 14, "props": {"full_name": "CTD phosphatase subunit 1", "biotype": "protein_coding"}}, {"id": "ENSG00000064666", "label": "CNN2", "type": "GEN", "size": 14, "props": {"full_name": "calponin 2", "biotype": "protein_coding"}}, {"id": "ENSG00000064687", "label": "ABCA7", "type": "GEN", "size": 14, "props": {"full_name": "ATP binding cassette subfamily A member 7", "biotype": "protein_coding"}}, {"id": "ENSG00000066032", "label": "CTNNA2", "type": "GEN", "size": 14, "props": {"full_name": "catenin alpha 2", "biotype": "protein_coding"}}, {"id": "ENSG00000066336", "label": "SPI1", "type": "GEN", "size": 14, "props": {"full_name": "Spi-1 proto-oncogene", "biotype": "protein_coding"}}, {"id": "HP_0000006", "label": "Autosomal dominant inheritance", "type": "PHE", "size": 13, "props": {}}, {"id": "HP_0000716", "label": "Depression", "type": "PHE", "size": 13, "props": {}}, {"id": "HP_0000726", "label": "Dementia", "type": "PHE", "size": 13, "props": {}}, {"id": "HP_0000734", "label": "Disinhibition", "type": "PHE", "size": 13, "props": {}}, {"id": "HP_0001300", "label": "Parkinsonism", "type": "PHE", "size": 13, "props": {}}, {"id": "HP_0002071", "label": "Abnormality of extrapyramidal motor function", "type": "PHE", "size": 13, "props": {}}, {"id": "HP_0002120", "label": "Cerebral cortical atrophy", "type": "PHE", "size": 13, "props": {}}, {"id": "HP_0002185", "label": "Neurofibrillary tangles", "type": "PHE", "size": 13, "props": {}}, {"id": "HP_0002354", "label": "Memory impairment", "type": "PHE", "size": 13, "props": {}}, {"id": "HP_0002423", "label": "Long-tract sign", "type": "PHE", "size": 13, "props": {}}, {"id": "HP_0002511", "label": "Alzheimer disease", "type": "PHE", "size": 13, "props": {}}, {"id": "HP_0003581", "label": "Adult onset", "type": "PHE", "size": 13, "props": {}}, {"id": "HP_0003584", "label": "Late onset", "type": "PHE", "size": 13, "props": {}}, {"id": "HP_0100256", "label": "Senile plaques", "type": "PHE", "size": 13, "props": {}}, {"id": "HP_0410054", "label": "Decreased circulating GABA concentration", "type": "PHE", "size": 13, "props": {}}, {"id": "HP_0410170", "label": "Hippocampal atrophy", "type": "PHE", "size": 13, "props": {}}], "edges": [{"id": 0, "from": "CHEMBL1017", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 1, "from": "CHEMBL1023", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 2, "from": "CHEMBL103", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 3, "from": "CHEMBL10316", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 4, "from": "CHEMBL106", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 5, "from": "CHEMBL1064", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 6, "from": "CHEMBL1076903", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 7, "from": "CHEMBL1083390", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 8, "from": "CHEMBL1083659", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 9, "from": "CHEMBL1086863", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 10, "from": "CHEMBL109", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 11, "from": "CHEMBL1090771", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 12, "from": "CHEMBL1092067", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 13, "from": "CHEMBL1112", "to": "MONDO_0004975", "relation": "CONTRAINDICATION"}, {"id": 14, "from": "CHEMBL112797", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 15, "from": "CHEMBL11298", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 16, "from": "CHEMBL113", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 17, "from": "CHEMBL1131", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 18, "from": "CHEMBL1140", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 19, "from": "CHEMBL116438", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 20, "from": "CHEMBL118", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 21, "from": "CHEMBL119385", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 22, "from": "CHEMBL1200574", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 23, "from": "CHEMBL1200680", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 24, "from": "CHEMBL1200699", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 25, "from": "CHEMBL1200711", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 26, "from": "CHEMBL1200775", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 27, "from": "CHEMBL1200806", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 28, "from": "CHEMBL1200826", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 29, "from": "CHEMBL1200904", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 30, "from": "CHEMBL1201066", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 31, "from": "CHEMBL1201168", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 32, "from": "CHEMBL1201199", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 33, "from": "CHEMBL1201438", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 34, "from": "CHEMBL1201451", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 35, "from": "CHEMBL1201485", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 36, "from": "CHEMBL1201496", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 37, "from": "CHEMBL1201519", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 38, "from": "CHEMBL1201562", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 39, "from": "CHEMBL1201567", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 40, "from": "CHEMBL1201572", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 41, "from": "CHEMBL1201599", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 42, "from": "CHEMBL1201613", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 43, "from": "CHEMBL1201649", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 44, "from": "CHEMBL1201670", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 45, "from": "CHEMBL1201774", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 46, "from": "CHEMBL121", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 47, "from": "CHEMBL122", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 48, "from": "CHEMBL1222251", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 49, "from": "CHEMBL1236395", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 50, "from": "CHEMBL1236802", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 51, "from": "CHEMBL1255901", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 52, "from": "CHEMBL1256786", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 53, "from": "CHEMBL127071", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 54, "from": "CHEMBL1276308", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 55, "from": "CHEMBL1277001", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 56, "from": "CHEMBL1286", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 57, "from": "CHEMBL1303", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 58, "from": "CHEMBL130880", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 59, "from": "CHEMBL134713", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 60, "from": "CHEMBL135", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 61, "from": "CHEMBL1364", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 62, "from": "CHEMBL1373", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 63, "from": "CHEMBL1378", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 64, "from": "CHEMBL1406148", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 65, "from": "CHEMBL141", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 66, "from": "CHEMBL1421", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 67, "from": "CHEMBL14249", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 68, "from": "CHEMBL1433", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 69, "from": "CHEMBL1464", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 70, "from": "CHEMBL146624", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 71, "from": "CHEMBL1485", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 72, "from": "CHEMBL1487", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 73, "from": "CHEMBL149082", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 74, "from": "CHEMBL1503", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 75, "from": "CHEMBL1508", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 76, "from": "CHEMBL1512580", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 77, "from": "CHEMBL1536", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 78, "from": "CHEMBL154", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 79, "from": "CHEMBL154111", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 80, "from": "CHEMBL1555", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 81, "from": "CHEMBL1569487", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 82, "from": "CHEMBL157101", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 83, "from": "CHEMBL1581", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 84, "from": "CHEMBL1617", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 85, "from": "CHEMBL1622", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 86, "from": "CHEMBL165", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 87, "from": "CHEMBL1678", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 88, "from": "CHEMBL1697733", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 89, "from": "CHEMBL1699", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 90, "from": "CHEMBL1702", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 91, "from": "CHEMBL1743004", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 92, "from": "CHEMBL1743007", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 93, "from": "CHEMBL1743025", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 94, "from": "CHEMBL1743058", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 95, "from": "CHEMBL1743072", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 96, "from": "CHEMBL1774461", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 97, "from": "CHEMBL1794791", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 98, "from": "CHEMBL188462", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 99, "from": "CHEMBL190083", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 100, "from": "CHEMBL1908391", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 101, "from": "CHEMBL1908906", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 102, "from": "CHEMBL1908919", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 103, "from": "CHEMBL191083", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 104, "from": "CHEMBL1951865", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 105, "from": "CHEMBL198877", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 106, "from": "CHEMBL2042122", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 107, "from": "CHEMBL2048308", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 108, "from": "CHEMBL207538", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 109, "from": "CHEMBL2087337", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 110, "from": "CHEMBL2095209", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 111, "from": "CHEMBL2103849", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 112, "from": "CHEMBL2103880", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 113, "from": "CHEMBL2104981", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 114, "from": "CHEMBL2105613", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 115, "from": "CHEMBL2105760", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 116, "from": "CHEMBL2106411", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 117, "from": "CHEMBL2107349", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 118, "from": "CHEMBL2107767", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 119, "from": "CHEMBL2107801", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 120, "from": "CHEMBL2108058", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 121, "from": "CHEMBL2108308", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 122, "from": "CHEMBL2108328", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 123, "from": "CHEMBL2108466", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 124, "from": "CHEMBL2108576", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 125, "from": "CHEMBL2108724", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 126, "from": "CHEMBL2108813", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 127, "from": "CHEMBL2108875", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 128, "from": "CHEMBL2109219", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 129, "from": "CHEMBL2109300", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 130, "from": "CHEMBL2110563", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 131, "from": "CHEMBL2110954", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 132, "from": "CHEMBL2111051", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 133, "from": "CHEMBL2111101", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 134, "from": "CHEMBL2151197", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 135, "from": "CHEMBL2151205", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 136, "from": "CHEMBL2151437", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 137, "from": "CHEMBL2151439", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 138, "from": "CHEMBL2151572", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 139, "from": "CHEMBL2158614", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 140, "from": "CHEMBL217092", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 141, "from": "CHEMBL2177913", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 142, "from": "CHEMBL2179105", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 143, "from": "CHEMBL2179529", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 144, "from": "CHEMBL218166", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 145, "from": "CHEMBL2333941", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 146, "from": "CHEMBL2387144", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 147, "from": "CHEMBL2396989", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 148, "from": "CHEMBL2448613", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 149, "from": "CHEMBL25202", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 150, "from": "CHEMBL255863", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 151, "from": "CHEMBL260829", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 152, "from": "CHEMBL263198", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 153, "from": "CHEMBL276832", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 154, "from": "CHEMBL282468", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 155, "from": "CHEMBL297453", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 156, "from": "CHEMBL301265", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 157, "from": "CHEMBL3039540", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 158, "from": "CHEMBL3092650", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 159, "from": "CHEMBL3137323", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 160, "from": "CHEMBL3183549", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 161, "from": "CHEMBL3187683", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 162, "from": "CHEMBL32", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 163, "from": "CHEMBL325424", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 164, "from": "CHEMBL3286580", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 165, "from": "CHEMBL3301601", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 166, "from": "CHEMBL3306803", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 167, "from": "CHEMBL3306918", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 168, "from": "CHEMBL3329435", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 169, "from": "CHEMBL33864", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 170, "from": "CHEMBL3421729", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 171, "from": "CHEMBL3544974", "to": "MONDO_0004975", "relation": "CONTRAINDICATION"}, {"id": 172, "from": "CHEMBL3545029", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 173, "from": "CHEMBL3545157", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 174, "from": "CHEMBL3545166", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 175, "from": "CHEMBL3545176", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 176, "from": "CHEMBL3545231", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 177, "from": "CHEMBL3545232", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 178, "from": "CHEMBL3545253", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 179, "from": "CHEMBL3545367", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 180, "from": "CHEMBL3546271", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 181, "from": "CHEMBL356388", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 182, "from": "CHEMBL3597971", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 183, "from": "CHEMBL3634561", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 184, "from": "CHEMBL3659477", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 185, "from": "CHEMBL3670800", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 186, "from": "CHEMBL367149", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 187, "from": "CHEMBL372205", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 188, "from": "CHEMBL374478", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 189, "from": "CHEMBL3785197", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 190, "from": "CHEMBL3833321", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 191, "from": "CHEMBL3916243", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 192, "from": "CHEMBL393220", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 193, "from": "CHEMBL3989690", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 194, "from": "CHEMBL3989727", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 195, "from": "CHEMBL3989929", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 196, "from": "CHEMBL3989948", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 197, "from": "CHEMBL3990042", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 198, "from": "CHEMBL4078588", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 199, "from": "CHEMBL4084119", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 200, "from": "CHEMBL4117187", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 201, "from": "CHEMBL4129018", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 202, "from": "CHEMBL4204869", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 203, "from": "CHEMBL4206492", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 204, "from": "CHEMBL428880", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 205, "from": "CHEMBL4297221", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 206, "from": "CHEMBL4297224", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 207, "from": "CHEMBL4297245", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 208, "from": "CHEMBL4297256", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 209, "from": "CHEMBL4297312", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 210, "from": "CHEMBL4297367", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 211, "from": "CHEMBL4297411", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 212, "from": "CHEMBL4297417", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 213, "from": "CHEMBL4297437", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 214, "from": "CHEMBL4297438", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 215, "from": "CHEMBL4297523", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 216, "from": "CHEMBL4297586", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 217, "from": "CHEMBL4297796", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 218, "from": "CHEMBL4297817", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 219, "from": "CHEMBL4297860", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 220, "from": "CHEMBL4297884", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 221, "from": "CHEMBL4298021", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 222, "from": "CHEMBL4298060", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 223, "from": "CHEMBL4298093", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 224, "from": "CHEMBL429910", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 225, "from": "CHEMBL4302089", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 226, "from": "CHEMBL433", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 227, "from": "CHEMBL449158", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 228, "from": "CHEMBL4519121", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 229, "from": "CHEMBL4541964", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 230, "from": "CHEMBL457", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 231, "from": "CHEMBL4571075", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 232, "from": "CHEMBL4594269", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 233, "from": "CHEMBL4594296", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 234, "from": "CHEMBL4594351", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 235, "from": "CHEMBL4594612", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 236, "from": "CHEMBL463981", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 237, "from": "CHEMBL4650230", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 238, "from": "CHEMBL4650231", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 239, "from": "CHEMBL4650287", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 240, "from": "CHEMBL4650301", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 241, "from": "CHEMBL4650397", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 242, "from": "CHEMBL4650402", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 243, "from": "CHEMBL468", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 244, "from": "CHEMBL468154", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 245, "from": "CHEMBL476323", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 246, "from": "CHEMBL4802155", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 247, "from": "CHEMBL4802206", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 248, "from": "CHEMBL4802208", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 249, "from": "CHEMBL4802252", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 250, "from": "CHEMBL4804173", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 251, "from": "CHEMBL480558", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 252, "from": "CHEMBL493", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 253, "from": "CHEMBL50", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 254, "from": "CHEMBL501680", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 255, "from": "CHEMBL502", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 256, "from": "CHEMBL5095032", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 257, "from": "CHEMBL5095213", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 258, "from": "CHEMBL5095230", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 259, "from": "CHEMBL5095251", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 260, "from": "CHEMBL5095377", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 261, "from": "CHEMBL5095412", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 262, "from": "CHEMBL5095419", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 263, "from": "CHEMBL5095482", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 264, "from": "CHEMBL5095484", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 265, "from": "CHEMBL517427", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 266, "from": "CHEMBL520733", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 267, "from": "CHEMBL521", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 268, "from": "CHEMBL52440", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 269, "from": "CHEMBL5314576", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 270, "from": "CHEMBL5314620", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 271, "from": "CHEMBL5314924", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 272, "from": "CHEMBL5314959", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 273, "from": "CHEMBL54", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 274, "from": "CHEMBL542541", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 275, "from": "CHEMBL547", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 276, "from": "CHEMBL549963", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 277, "from": "CHEMBL550495", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 278, "from": "CHEMBL55643", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 279, "from": "CHEMBL559478", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 280, "from": "CHEMBL566752", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 281, "from": "CHEMBL569713", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 282, "from": "CHEMBL577294", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 283, "from": "CHEMBL579205", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 284, "from": "CHEMBL580", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 285, "from": "CHEMBL589390", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 286, "from": "CHEMBL592868", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 287, "from": "CHEMBL595", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 288, "from": "CHEMBL6", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 289, "from": "CHEMBL600", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 290, "from": "CHEMBL621", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 291, "from": "CHEMBL635", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 292, "from": "CHEMBL636", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 293, "from": "CHEMBL637", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 294, "from": "CHEMBL641", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 295, "from": "CHEMBL64391", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 296, "from": "CHEMBL655", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 297, "from": "CHEMBL659", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 298, "from": "CHEMBL717", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 299, "from": "CHEMBL744", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 300, "from": "CHEMBL773", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 301, "from": "CHEMBL778", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 302, "from": "CHEMBL787", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 303, "from": "CHEMBL796", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 304, "from": "CHEMBL807", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 305, "from": "CHEMBL81", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 306, "from": "CHEMBL85", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 307, "from": "CHEMBL862", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 308, "from": "CHEMBL887", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 309, "from": "CHEMBL894", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 310, "from": "CHEMBL95", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 311, "from": "CHEMBL972", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 312, "from": "CHEMBL98", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 313, "from": "DRUGBANK:DB12274", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 314, "from": "DRUGBANK:DB14580", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 315, "from": "MONDO_0004975", "to": "ENSG00000001167", "relation": "ASSOCIATED_WITH"}, {"id": 316, "from": "MONDO_0004975", "to": "ENSG00000002587", "relation": "ASSOCIATED_WITH"}, {"id": 317, "from": "MONDO_0004975", "to": "ENSG00000006576", "relation": "ASSOCIATED_WITH"}, {"id": 318, "from": "MONDO_0004975", "to": "ENSG00000008283", "relation": "ASSOCIATED_WITH"}, {"id": 319, "from": "MONDO_0004975", "to": "ENSG00000012223", "relation": "ASSOCIATED_WITH"}, {"id": 320, "from": "MONDO_0004975", "to": "ENSG00000013293", "relation": "ASSOCIATED_WITH"}, {"id": 321, "from": "MONDO_0004975", "to": "ENSG00000015133", "relation": "ASSOCIATED_WITH"}, {"id": 322, "from": "MONDO_0004975", "to": "ENSG00000016082", "relation": "ASSOCIATED_WITH"}, {"id": 323, "from": "MONDO_0004975", "to": "ENSG00000016490", "relation": "ASSOCIATED_WITH"}, {"id": 324, "from": "MONDO_0004975", "to": "ENSG00000017427", "relation": "ASSOCIATED_WITH"}, {"id": 325, "from": "MONDO_0004975", "to": "ENSG00000020256", "relation": "ASSOCIATED_WITH"}, {"id": 326, "from": "MONDO_0004975", "to": "ENSG00000029725", "relation": "ASSOCIATED_WITH"}, {"id": 327, "from": "MONDO_0004975", "to": "ENSG00000041802", "relation": "ASSOCIATED_WITH"}, {"id": 328, "from": "MONDO_0004975", "to": "ENSG00000041982", "relation": "ASSOCIATED_WITH"}, {"id": 329, "from": "MONDO_0004975", "to": "ENSG00000047249", "relation": "ASSOCIATED_WITH"}, {"id": 330, "from": "MONDO_0004975", "to": "ENSG00000052344", "relation": "ASSOCIATED_WITH"}, {"id": 331, "from": "MONDO_0004975", "to": "ENSG00000054611", "relation": "ASSOCIATED_WITH"}, {"id": 332, "from": "MONDO_0004975", "to": "ENSG00000055950", "relation": "ASSOCIATED_WITH"}, {"id": 333, "from": "MONDO_0004975", "to": "ENSG00000058091", "relation": "ASSOCIATED_WITH"}, {"id": 334, "from": "MONDO_0004975", "to": "ENSG00000058866", "relation": "ASSOCIATED_WITH"}, {"id": 335, "from": "MONDO_0004975", "to": "ENSG00000060069", "relation": "ASSOCIATED_WITH"}, {"id": 336, "from": "MONDO_0004975", "to": "ENSG00000064666", "relation": "ASSOCIATED_WITH"}, {"id": 337, "from": "MONDO_0004975", "to": "ENSG00000064687", "relation": "ASSOCIATED_WITH"}, {"id": 338, "from": "MONDO_0004975", "to": "ENSG00000066032", "relation": "ASSOCIATED_WITH"}, {"id": 339, "from": "MONDO_0004975", "to": "ENSG00000066336", "relation": "ASSOCIATED_WITH"}, {"id": 340, "from": "MONDO_0004975", "to": "HP_0000006", "relation": "PHENOTYPE_PRESENT"}, {"id": 341, "from": "MONDO_0004975", "to": "HP_0000716", "relation": "PHENOTYPE_PRESENT"}, {"id": 342, "from": "MONDO_0004975", "to": "HP_0000726", "relation": "PHENOTYPE_PRESENT"}, {"id": 343, "from": "MONDO_0004975", "to": "HP_0000734", "relation": "PHENOTYPE_PRESENT"}, {"id": 344, "from": "MONDO_0004975", "to": "HP_0001300", "relation": "PHENOTYPE_PRESENT"}, {"id": 345, "from": "MONDO_0004975", "to": "HP_0002071", "relation": "PHENOTYPE_PRESENT"}, {"id": 346, "from": "MONDO_0004975", "to": "HP_0002120", "relation": "PHENOTYPE_PRESENT"}, {"id": 347, "from": "MONDO_0004975", "to": "HP_0002185", "relation": "PHENOTYPE_PRESENT"}, {"id": 348, "from": "MONDO_0004975", "to": "HP_0002354", "relation": "PHENOTYPE_PRESENT"}, {"id": 349, "from": "MONDO_0004975", "to": "HP_0002423", "relation": "PHENOTYPE_PRESENT"}, {"id": 350, "from": "MONDO_0004975", "to": "HP_0002511", "relation": "PHENOTYPE_PRESENT"}, {"id": 351, "from": "MONDO_0004975", "to": "HP_0003581", "relation": "PHENOTYPE_PRESENT"}, {"id": 352, "from": "MONDO_0004975", "to": "HP_0003584", "relation": "PHENOTYPE_PRESENT"}, {"id": 353, "from": "MONDO_0004975", "to": "HP_0100256", "relation": "PHENOTYPE_PRESENT"}, {"id": 354, "from": "MONDO_0004975", "to": "HP_0410054", "relation": "PHENOTYPE_PRESENT"}, {"id": 355, "from": "MONDO_0004975", "to": "HP_0410170", "relation": "PHENOTYPE_PRESENT"}, {"id": 356, "from": "MONDO_0004975", "to": "HP_0000006", "relation": "PHENOTYPE_PRESENT"}, {"id": 357, "from": "MONDO_0004975", "to": "HP_0000726", "relation": "PHENOTYPE_PRESENT"}, {"id": 358, "from": "MONDO_0004975", "to": "HP_0001300", "relation": "PHENOTYPE_PRESENT"}, {"id": 359, "from": "MONDO_0004975", "to": "HP_0002185", "relation": "PHENOTYPE_PRESENT"}]};
+
+
+    /* ── Visual configuration ────────────────────────────────────────────
+     *
+     * NODE_CONFIG and EDGE_CONFIG drive every visual decision in the app:
+     * colors, labels, sizes, and external database links.
+     *
+     * To support a new node type or relationship, add an entry here.
+     * The rest of the app (filters, details panel, graph) picks it up
+     * automatically because everything is driven from GRAPH_DATA.
+     */
+    const NODE_CONFIG = {
+      DIS: {
+        label:  "Disease",
+        bg:     "#FAECE7",
+        border: "#993C1D",
+        font:   "#4A1B0C",
+        size:   36,
+      },
+      DRG: {
+        label:  "Drug",
+        bg:     "#EEEDFE",
+        border: "#534AB7",
+        font:   "#26215C",
+        size:   16,
+      },
+      GEN: {
+        label:  "Gene",
+        bg:     "#E1F5EE",
+        border: "#0F6E56",
+        font:   "#04342C",
+        size:   14,
+      },
+      PHE: {
+        label:  "Phenotype",
+        bg:     "#FAEEDA",
+        border: "#854F0B",
+        font:   "#412402",
+        size:   13,
+      },
+    };
+
+    const EDGE_CONFIG = {
+      INDICATION:        { label: "Indication",        color: "#0F6E56" },
+      CONTRAINDICATION:  { label: "Contraindication",  color: "#D85A30" },
+      OFF_LABEL_USE:     { label: "Off-label use",     color: "#BA7517" },
+      ASSOCIATED_WITH:   { label: "Associated with",   color: "#534AB7" },
+      PHENOTYPE_PRESENT: { label: "Phenotype present", color: "#854F0B" },
+    };
+
+    /*
+     * External database URLs per node type.
+     * IDs in the data use underscores (MONDO_0004975).
+     * Most external URLs expect colons (MONDO:0004975).
+     */
+    function getExternalUrl(nodeId, nodeType) {
+      const curie   = nodeId.replace("_", ":");
+      const prefix  = nodeId.split("_")[0];
+
+      if (nodeType === "DIS") {
+        if (prefix === "MONDO")    return "https://monarchinitiative.org/disease/" + curie;
+        if (prefix === "EFO")      return "https://www.ebi.ac.uk/efo/" + nodeId;
+        if (prefix === "Orphanet") return "https://www.orpha.net/consor/cgi-bin/OC_Exp.php?lng=EN&Expert=" + nodeId.split("_")[1];
+        if (prefix === "OMIM")     return "https://www.omim.org/entry/" + nodeId.split("_")[1];
+      }
+      if (nodeType === "DRG") {
+        if (nodeId.startsWith("DB"))     return "https://go.drugbank.com/drugs/" + nodeId;
+        if (nodeId.startsWith("CHEMBL")) return "https://www.ebi.ac.uk/chembl/compound_report_card/" + nodeId;
+      }
+      if (nodeType === "GEN") {
+        return "https://www.ncbi.nlm.nih.gov/gene/?term=" + nodeId;
+      }
+      if (nodeType === "PHE") {
+        if (prefix === "HP") return "https://hpo.jax.org/app/browse/term/" + curie;
+      }
+      return null;
+    }
+
+
+    /* ── Application state ───────────────────────────────────────────── */
+    let network        = null;
+    let allNodes       = null;
+    let allEdges       = null;
+    let physicsEnabled = true;
+
+
+    /* ── Entry point ─────────────────────────────────────────────────── */
+    document.addEventListener("DOMContentLoaded", function () {
+      populateSidebar();
+      buildGraph();
+      attachSearch();
+    });
+
+
+    /* ── Sidebar population ──────────────────────────────────────────── */
+    function populateSidebar() {
+      const meta = GRAPH_DATA.meta;
+
+      /* Disease card */
+      document.getElementById("disease-label").textContent = meta.title;
+      document.getElementById("disease-name").textContent  = meta.title;
+      document.getElementById("disease-id").textContent    = meta.disease_id;
+
+      const descEl = document.getElementById("disease-desc");
+      const desc   = meta.description || "";
+      descEl.textContent = desc;
+      /* Only show the "Read more" toggle if the description is long enough to be clamped */
+      if (desc.length < 120) {
+        document.getElementById("desc-toggle").style.display = "none";
+      }
+
+      /* External link (MONDO only for now) */
+      const extUrl = getExternalUrl(meta.disease_id, "DIS");
+      if (extUrl) {
+        const link   = document.getElementById("disease-external");
+        link.href    = extUrl;
+        link.style.display = "inline-block";
+      }
+
+      /* Header counts */
+      const countsEl = document.getElementById("header-counts");
+      Object.entries(meta.counts || {}).forEach(function ([type, count]) {
+        if (type === "DIS") return; // disease is already named in the header label
+        const cfg  = NODE_CONFIG[type] || {};
+        const pill = document.createElement("span");
+        pill.className   = "count-pill";
+        pill.textContent = (cfg.label || type) + ": " + count;
+        countsEl.appendChild(pill);
+      });
+
+      /* Node type filters */
+      const nodeList = document.getElementById("node-filter-list");
+      Object.entries(meta.counts || {}).forEach(function ([type, count]) {
+        const cfg = NODE_CONFIG[type] || { label: type, border: "#888" };
+        nodeList.appendChild(buildFilterRow("node", type, cfg.label, count, cfg.border));
+      });
+
+      /* Relationship filters */
+      const edgeList = document.getElementById("edge-filter-list");
+      Object.entries(meta.edge_counts || {}).forEach(function ([relation, count]) {
+        const cfg = EDGE_CONFIG[relation] || { label: relation, color: "#888" };
+        edgeList.appendChild(buildFilterRow("edge", relation, cfg.label, count, cfg.color));
+      });
+    }
+
+    function buildFilterRow(filterType, key, label, count, swatchColor) {
+      const row  = document.createElement("div");
+      row.className = "filter-row";
+
+      const cb   = document.createElement("input");
+      cb.type    = "checkbox";
+      cb.checked = true;
+      cb.addEventListener("change", function () {
+        applyFilter(filterType, key, cb.checked);
+      });
+
+      const dot  = document.createElement("span");
+      dot.className = "filter-swatch";
+      dot.style.background = swatchColor;
+
+      const name = document.createElement("span");
+      name.className   = "filter-name";
+      name.textContent = label;
+
+      const cnt  = document.createElement("span");
+      cnt.className   = "filter-count";
+      cnt.textContent = count;
+
+      row.appendChild(cb);
+      row.appendChild(dot);
+      row.appendChild(name);
+      row.appendChild(cnt);
+      return row;
+    }
+
+
+    /* ── Graph construction ──────────────────────────────────────────── */
+    function buildGraph() {
+      const container = document.getElementById("graph-canvas");
+
+      /* Convert Python node dicts to vis.js node objects */
+      const visNodes = GRAPH_DATA.nodes.map(function (node) {
+        const cfg = NODE_CONFIG[node.type] || {};
+        return {
+          id:     node.id,
+          label:  node.label,
+          title:  buildTooltip(node),   /* shown on hover */
+          size:   node.size || cfg.size || 16,
+          color: {
+            background: cfg.bg     || "#F0EFE8",
+            border:     cfg.border || "#888880",
+            highlight:  { background: cfg.bg || "#F0EFE8", border: "#2C2C2A" },
+          },
+          font:   { color: cfg.font || "#3C3B38", size: 12 },
+          /* Private fields (prefixed _) for filter logic */
+          _type:  node.type,
+          _props: node.props || {},
+        };
+      });
+
+      /* Convert Python edge dicts to vis.js edge objects */
+      const visEdges = GRAPH_DATA.edges.map(function (edge) {
+        const cfg = EDGE_CONFIG[edge.relation] || {};
+        return {
+          id:     edge.id,
+          from:   edge.from,
+          to:     edge.to,
+          label:  cfg.label || edge.relation,
+          color:  { color: cfg.color || "#B4B2A9", highlight: "#2C2C2A" },
+          width:  1.5,
+          arrows: { to: { enabled: true, scaleFactor: 0.65 } },
+          smooth: { type: "curvedCW", roundness: 0.15 },
+          font:   { size: 9, align: "middle", strokeWidth: 3, strokeColor: "#FAFAF8" },
+          /* Private field for filter logic */
+          _relation: edge.relation,
+        };
+      });
+
+      allNodes = new vis.DataSet(visNodes);
+      allEdges = new vis.DataSet(visEdges);
+
+      const options = {
+        physics: {
+          solver: "forceAtlas2Based",
+          forceAtlas2Based: {
+            gravitationalConstant: -25,
+            centralGravity:        0.005,
+            springLength:          200,
+            springConstant:        0.04,
+            damping:               0.9,
+          },
+          minVelocity: 0.1,
+          maxVelocity: 10,
+          stabilization: {
+            enabled:        true,
+            iterations:     1000,
+            updateInterval: 50,
+          },
+          timestep: 0.3,
+        },
+        interaction: {
+          hover:             true,
+          tooltipDelay:      150,
+          navigationButtons: false,
+          keyboard:          false,
+        },
+      };
+
+      network = new vis.Network(
+        container,
+        { nodes: allNodes, edges: allEdges },
+        options
+      );
+
+      /* Progress bar during stabilization */
+      network.on("stabilizationProgress", function (params) {
+        const pct = Math.round((params.iterations / params.total) * 100);
+        document.getElementById("loading-label").textContent = "Laying out graph... " + pct + "%";
+        document.getElementById("loading-bar").style.width   = pct + "%";
+      });
+
+      /* Hide loading overlay once layout is done */
+      network.on("stabilizationIterationsDone", function () {
+        document.getElementById("loading-overlay").style.display = "none";
+        network.fit({ animation: { duration: 400, easingFunction: "easeInOutQuad" } });
+      });
+
+      /* Node click: open details panel */
+      network.on("click", function (params) {
+        if (params.nodes.length === 1) {
+          showDetails(allNodes.get(params.nodes[0]));
+        } else {
+          closeDetails();
+        }
+      });
+    }
+
+    function buildTooltip(node) {
+      /* Plain text tooltip shown on hover.
+         Keep it brief — the details panel carries the full information. */
+      const lines = [node.label, "Type: " + node.type, "ID: " + node.id];
+      if (node.props && node.props.description) {
+        const desc = node.props.description;
+        lines.push("", desc.length > 160 ? desc.slice(0, 160) + "..." : desc);
+      }
+      return lines.join("\n");
+    }
+
+
+    /* ── Details panel ───────────────────────────────────────────────── */
+    function showDetails(node) {
+      const body = document.getElementById("details-body");
+      const cfg  = NODE_CONFIG[node._type] || {};
+      const props = node._props || {};
+
+      /* Connection summary: count edges by relation for this node */
+      const relCounts = {};
+      allEdges.get().forEach(function (e) {
+        if (e.from === node.id || e.to === node.id) {
+          relCounts[e._relation] = (relCounts[e._relation] || 0) + 1;
+        }
+      });
+
+      let html = "";
+
+      /* Type badge */
+      html += '<span class="detail-badge" style="background:' + (cfg.bg || "#F0EFE8")
+            + ';color:' + (cfg.font || "#333")
+            + ';border:1px solid ' + (cfg.border || "#888") + '">'
+            + (cfg.label || node._type) + "</span>";
+
+      /* Name and ID */
+      html += '<div class="detail-node-name">' + esc(node.label) + "</div>";
+      html += '<div class="detail-node-id">'   + esc(node.id)    + "</div>";
+
+      /* Description */
+      if (props.description) {
+        html += '<div class="detail-description">' + esc(props.description) + "</div>";
+      }
+
+      /* Key properties table — skips description (shown above) and nulls */
+      const propRows = Object.entries(props).filter(function ([k, v]) {
+        return k !== "description" && v !== null && v !== undefined && v !== "";
+      });
+
+      if (propRows.length > 0) {
+        html += '<div class="detail-section-label">Properties</div>';
+        html += '<table class="props-table">';
+        propRows.forEach(function ([key, val]) {
+          const display = Array.isArray(val)
+            ? val.join(", ")
+            : String(val);
+          if (display && display !== "null" && display !== "None") {
+            html += "<tr>"
+                  + '<td class="prop-key">' + esc(key.replace(/_/g, " ")) + "</td>"
+                  + '<td class="prop-val">' + esc(display) + "</td>"
+                  + "</tr>";
+          }
+        });
+        html += "</table>";
+      }
+
+      /* Connection counts by relation type */
+      if (Object.keys(relCounts).length > 0) {
+        html += '<div class="detail-section-label">Connections</div>';
+        html += '<table class="props-table">';
+        Object.entries(relCounts).forEach(function ([rel, count]) {
+          const relCfg = EDGE_CONFIG[rel] || { label: rel, color: "#888" };
+          html += "<tr>"
+                + '<td class="prop-key">'
+                +   '<span class="conn-dot" style="background:' + relCfg.color + '"></span>'
+                +   esc(relCfg.label)
+                + "</td>"
+                + '<td class="prop-val">' + count + "</td>"
+                + "</tr>";
+        });
+        html += "</table>";
+      }
+
+      /* External database link */
+      const extUrl = getExternalUrl(node.id, node._type);
+      if (extUrl) {
+        html += '<a class="detail-external-link" href="' + extUrl
+              + '" target="_blank" rel="noopener">View in external database</a>';
+      }
+
+      body.innerHTML = html;
+      document.getElementById("details-panel").classList.remove("closed");
+    }
+
+    function closeDetails() {
+      document.getElementById("details-panel").classList.add("closed");
+    }
+
+
+    /* ── Filter logic ────────────────────────────────────────────────── */
+    function applyFilter(filterType, key, visible) {
+      if (filterType === "node") {
+        /*
+         * Hide or show nodes of the given type.
+         * vis.js automatically suppresses edges when their endpoint node
+         * is hidden, so we do not need to separately manage edge visibility
+         * for node type toggles.
+         */
+        const updates = [];
+        allNodes.forEach(function (n) {
+          if (n._type === key) {
+            updates.push({ id: n.id, hidden: !visible });
+          }
+        });
+        allNodes.update(updates);
+      } else {
+        /* Hide or show edges of the given relation type */
+        const updates = [];
+        allEdges.forEach(function (e) {
+          if (e._relation === key) {
+            updates.push({ id: e.id, hidden: !visible });
+          }
+        });
+        allEdges.update(updates);
+      }
+    }
+
+
+    /* ── Search ──────────────────────────────────────────────────────── */
+    function attachSearch() {
+      const input = document.getElementById("search-input");
+      const hint  = document.getElementById("search-hint");
+
+      input.addEventListener("input", function () {
+        const query = this.value.trim().toLowerCase();
+
+        if (!query) {
+          /* Clear selection when search is emptied */
+          network.unselectAll();
+          hint.textContent = "";
+          return;
+        }
+
+        /* Find all visible nodes whose label matches */
+        const matches = [];
+        allNodes.forEach(function (n) {
+          if (!n.hidden && n.label.toLowerCase().includes(query)) {
+            matches.push(n.id);
+          }
+        });
+
+        if (matches.length === 0) {
+          hint.textContent = "No match found.";
+          network.unselectAll();
+          return;
+        }
+
+        hint.textContent = matches.length + " match" + (matches.length > 1 ? "es" : "");
+        network.selectNodes(matches);
+
+        /* Pan to the first match */
+        network.focus(matches[0], {
+          scale:     1.4,
+          animation: { duration: 400, easingFunction: "easeInOutQuad" },
+        });
+
+        /* Show details for the first match */
+        showDetails(allNodes.get(matches[0]));
+      });
+    }
+
+
+    /* ── View controls ───────────────────────────────────────────────── */
+    function resetView() {
+      network.fit({ animation: { duration: 400, easingFunction: "easeInOutQuad" } });
+    }
+
+    function togglePhysics() {
+      physicsEnabled = !physicsEnabled;
+      network.setOptions({ physics: { enabled: physicsEnabled } });
+      const label = physicsEnabled ? "Pause layout animation" : "Resume layout animation";
+      document.getElementById("btn-physics").textContent         = physicsEnabled ? "Pause layout"     : "Resume layout";
+      document.getElementById("btn-physics-sidebar").textContent = label;
+    }
+
+    function toggleDescription() {
+      const descEl  = document.getElementById("disease-desc");
+      const btn     = document.getElementById("desc-toggle");
+      const expanded = descEl.classList.toggle("expanded");
+      btn.textContent = expanded ? "Read less" : "Read more";
+    }
+
+    function exportPNG() {
+      /*
+       * vis.js renders to a <canvas> element.
+       * We grab that canvas and export it as a PNG file.
+       */
+      const canvas = document.querySelector("#graph-canvas canvas");
+      if (!canvas) { return; }
+      const filename = (GRAPH_DATA.meta.title || "graph").replace(/\s+/g, "_") + "_graph.png";
+      const link     = document.createElement("a");
+      link.download  = filename;
+      link.href      = canvas.toDataURL("image/png");
+      link.click();
+    }
+
+
+    /* ── Utility ─────────────────────────────────────────────────────── */
+    function esc(str) {
+      /*
+       * Minimal HTML escaping for content inserted via innerHTML.
+       * Prevents injected node labels or descriptions from breaking the panel.
+       */
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+  </script>
+</body>
+</html>

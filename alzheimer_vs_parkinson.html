@@ -1,0 +1,1158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Disease Comparison</title>
+
+  <script src="https://cdn.jsdelivr.net/npm/vis-network@9.1.2/dist/vis-network.min.js"></script>
+  <link  href="https://cdn.jsdelivr.net/npm/vis-network@9.1.2/dist/vis-network.min.css" rel="stylesheet">
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:           #F8F7F5;
+      --surface:      #FFFFFF;
+      --border:       #E5E3DC;
+      --border-light: #F0EFE8;
+      --text:         #1A1A18;
+      --text-sec:     #5F5E5A;
+      --text-ter:     #9B9A96;
+      --accent:       #2B55CC;
+      --canvas-bg:    #FAFAF8;
+
+      /* Disease A: coral */
+      --dis-a-bg:     #FAECE7;
+      --dis-a-border: #993C1D;
+      --dis-a-font:   #4A1B0C;
+      --dis-a-mid:    #D85A30;
+
+      /* Disease B: indigo */
+      --dis-b-bg:     #EDF2FF;
+      --dis-b-border: #2B55CC;
+      --dis-b-font:   #162B66;
+      --dis-b-mid:    #4070EE;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--text);
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    button, input { font-family: inherit; font-size: 13px; }
+
+    /* ── Header ────────────────────────────────────────────────────── */
+    #app-header {
+      height: 52px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 18px;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    #app-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    #header-divider { width: 1px; height: 18px; background: var(--border); flex-shrink: 0; }
+
+    /* Disease name pills in the header */
+    .dis-pill {
+      font-size: 12px;
+      padding: 3px 10px;
+      border-radius: 4px;
+      white-space: nowrap;
+      border: 1px solid;
+    }
+
+    .dis-pill-a {
+      background: var(--dis-a-bg);
+      border-color: var(--dis-a-border);
+      color: var(--dis-a-font);
+    }
+
+    .dis-pill-b {
+      background: var(--dis-b-bg);
+      border-color: var(--dis-b-border);
+      color: var(--dis-b-font);
+    }
+
+    #header-vs {
+      font-size: 11px;
+      color: var(--text-ter);
+      flex-shrink: 0;
+    }
+
+    #header-actions {
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
+      margin-left: auto;
+    }
+
+    .action-btn {
+      font-size: 12px;
+      padding: 5px 12px;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      background: var(--surface);
+      color: var(--text-sec);
+      cursor: pointer;
+    }
+    .action-btn:hover { background: var(--border-light); color: var(--text); }
+
+    /* ── Summary strip (below header, above canvas) ─────────────────── */
+    #summary-strip {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 18px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-shrink: 0;
+    }
+
+    #summary-text {
+      font-size: 12px;
+      color: var(--text-sec);
+      flex: 1;
+      line-height: 1.4;
+    }
+
+    /* Shared count badges — clickable to highlight those entities */
+    .shared-badge {
+      font-size: 12px;
+      font-weight: 500;
+      padding: 4px 12px;
+      border-radius: 20px;
+      border: 1px solid var(--border);
+      background: var(--border-light);
+      color: var(--text-sec);
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .shared-badge:hover { background: var(--border); color: var(--text); }
+    .shared-badge.active { background: #EEEDFE; border-color: #534AB7; color: #26215C; }
+
+    /* ── App body ───────────────────────────────────────────────────── */
+    #app-body { display: flex; flex: 1; overflow: hidden; }
+
+    /* ── Sidebar ────────────────────────────────────────────────────── */
+    #sidebar {
+      width: 268px;
+      flex-shrink: 0;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      overflow-y: auto;
+    }
+
+    #sidebar::-webkit-scrollbar { width: 4px; }
+    #sidebar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    .sidebar-section {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border-light);
+    }
+
+    .section-label {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      color: var(--text-ter);
+      margin-bottom: 10px;
+    }
+
+    /* Disease cards in sidebar */
+    .disease-card {
+      padding: 10px 12px;
+      border-radius: 6px;
+      margin-bottom: 8px;
+      border: 1px solid;
+    }
+
+    .disease-card:last-child { margin-bottom: 0; }
+
+    .disease-card-a {
+      background: var(--dis-a-bg);
+      border-color: #F0C0AE;
+    }
+
+    .disease-card-b {
+      background: var(--dis-b-bg);
+      border-color: #B8CBF8;
+    }
+
+    .disease-card-name {
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 2px;
+      line-height: 1.3;
+    }
+
+    .disease-card-a .disease-card-name { color: var(--dis-a-font); }
+    .disease-card-b .disease-card-name { color: var(--dis-b-font); }
+
+    .disease-card-id {
+      font-size: 10px;
+      font-family: monospace;
+      color: var(--text-ter);
+      margin-bottom: 6px;
+    }
+
+    .disease-card-counts {
+      font-size: 11px;
+      color: var(--text-sec);
+    }
+
+    /* Shared entity counts — clickable */
+    .shared-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 0;
+      border-bottom: 1px solid var(--border-light);
+      cursor: pointer;
+    }
+
+    .shared-row:last-child { border-bottom: none; }
+    .shared-row:hover { background: var(--border-light); margin: 0 -16px; padding: 6px 16px; }
+
+    .shared-row-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-sec);
+    }
+
+    .shared-swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .shared-row-count {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    /* Filter rows */
+    .filter-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: 7px;
+    }
+    .filter-row:last-child { margin-bottom: 0; }
+
+    .filter-row input[type="checkbox"] { width: 13px; height: 13px; cursor: pointer; flex-shrink: 0; }
+    .filter-swatch { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+    .filter-name   { flex: 1; font-size: 12px; color: var(--text-sec); }
+    .filter-count  { font-size: 11px; color: var(--text-ter); }
+
+    /* Search */
+    #search-input {
+      width: 100%;
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      font-size: 12px;
+      color: var(--text);
+      background: var(--canvas-bg);
+      outline: none;
+    }
+    #search-input:focus { border-color: #B4B2A9; }
+    #search-input::placeholder { color: var(--text-ter); }
+    #search-hint { font-size: 11px; color: var(--text-ter); margin-top: 5px; }
+
+    .ctrl-btn {
+      display: block;
+      width: 100%;
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      background: var(--canvas-bg);
+      color: var(--text-sec);
+      cursor: pointer;
+      text-align: left;
+      font-size: 12px;
+    }
+    .ctrl-btn:hover { background: var(--border-light); }
+
+    /* ── Legend ─────────────────────────────────────────────────────── */
+    .legend-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+      font-size: 12px;
+      color: var(--text-sec);
+    }
+
+    .legend-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      border: 1.5px solid;
+    }
+
+    .legend-line {
+      width: 22px;
+      height: 2px;
+      flex-shrink: 0;
+      border-radius: 1px;
+    }
+
+    /* ── Canvas ─────────────────────────────────────────────────────── */
+    #canvas-wrap {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+      background: var(--canvas-bg);
+    }
+
+    #graph-canvas { width: 100%; height: 100%; }
+
+    #loading-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(250,250,248,0.92);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      z-index: 50;
+    }
+
+    #loading-label { font-size: 13px; color: var(--text-sec); }
+
+    #loading-bar-wrap {
+      width: 180px;
+      height: 3px;
+      background: var(--border);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+
+    #loading-bar {
+      height: 100%;
+      width: 0%;
+      background: #534AB7;
+      border-radius: 2px;
+      transition: width 0.1s;
+    }
+
+    /* ── Details panel ───────────────────────────────────────────────── */
+    #details-panel {
+      width: 288px;
+      flex-shrink: 0;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      overflow-y: auto;
+      transition: width 0.2s ease, border-left-width 0.2s ease;
+    }
+
+    #details-panel.closed { width: 0; border-left-width: 0; overflow: hidden; }
+    #details-panel::-webkit-scrollbar { width: 4px; }
+    #details-panel::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    #details-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px 0;
+    }
+
+    #details-header-label {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      color: var(--text-ter);
+    }
+
+    #close-btn {
+      font-size: 11px;
+      color: var(--text-ter);
+      cursor: pointer;
+      background: none;
+      border: none;
+    }
+    #close-btn:hover { color: var(--text); }
+
+    #details-body { padding: 12px 16px 20px; }
+
+    .detail-badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 500;
+      padding: 2px 8px;
+      border-radius: 4px;
+      margin-bottom: 8px;
+    }
+
+    .detail-node-name {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text);
+      line-height: 1.3;
+      margin-bottom: 3px;
+    }
+
+    .detail-node-id {
+      font-size: 10px;
+      font-family: monospace;
+      color: var(--text-ter);
+      margin-bottom: 10px;
+    }
+
+    .detail-description {
+      font-size: 12px;
+      color: var(--text-sec);
+      line-height: 1.6;
+      margin-bottom: 14px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border-light);
+    }
+
+    .detail-section-label {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      color: var(--text-ter);
+      margin: 14px 0 8px;
+    }
+
+    /*
+     * Comparison table — shown for shared entities.
+     * Displays the relationship each disease has to the selected entity.
+     */
+    .compare-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 8px;
+    }
+
+    .compare-table th {
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--text-ter);
+      text-align: left;
+      padding: 0 0 6px;
+      border-bottom: 1px solid var(--border-light);
+    }
+
+    .compare-table td {
+      font-size: 12px;
+      padding: 6px 0;
+      border-bottom: 1px solid var(--border-light);
+      vertical-align: top;
+    }
+
+    .compare-table tr:last-child td { border-bottom: none; }
+
+    .compare-table td:first-child { color: var(--text-ter); padding-right: 8px; width: 38%; }
+    .compare-table td:last-child  { color: var(--text-sec); }
+
+    .props-table { width: 100%; border-collapse: collapse; }
+    .props-table tr { border-bottom: 1px solid var(--border-light); }
+    .props-table tr:last-child { border-bottom: none; }
+    .props-table td { padding: 5px 0; font-size: 12px; vertical-align: top; }
+    .prop-key { color: var(--text-ter); padding-right: 10px; width: 42%; }
+    .prop-val { color: var(--text-sec); word-break: break-word; }
+
+    .detail-external-link {
+      display: block;
+      font-size: 12px;
+      color: var(--accent);
+      text-decoration: none;
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border-light);
+    }
+    .detail-external-link:hover { text-decoration: underline; }
+  </style>
+</head>
+
+<body>
+
+  <!-- ── Header ───────────────────────────────────────────────────── -->
+  <header id="app-header">
+    <span id="app-title">Knowledge Graph Explorer</span>
+    <div id="header-divider"></div>
+    <span class="dis-pill dis-pill-a" id="header-name-a">...</span>
+    <span id="header-vs">vs</span>
+    <span class="dis-pill dis-pill-b" id="header-name-b">...</span>
+    <div id="header-actions">
+      <button class="action-btn" onclick="resetView()">Fit to screen</button>
+      <button class="action-btn" onclick="exportPNG()">Export PNG</button>
+    </div>
+  </header>
+
+  <!-- ── Summary strip ─────────────────────────────────────────────── -->
+  <div id="summary-strip">
+    <p id="summary-text">Loading...</p>
+    <div id="shared-badges"></div>
+  </div>
+
+  <!-- ── App body ──────────────────────────────────────────────────── -->
+  <div id="app-body">
+
+    <aside id="sidebar">
+
+      <!-- Disease cards -->
+      <div class="sidebar-section">
+        <div class="section-label">Diseases compared</div>
+        <div class="disease-card disease-card-a">
+          <div class="disease-card-name" id="card-name-a"></div>
+          <div class="disease-card-id"   id="card-id-a"></div>
+          <div class="disease-card-counts" id="card-counts-a"></div>
+        </div>
+        <div class="disease-card disease-card-b">
+          <div class="disease-card-name" id="card-name-b"></div>
+          <div class="disease-card-id"   id="card-id-b"></div>
+          <div class="disease-card-counts" id="card-counts-b"></div>
+        </div>
+      </div>
+
+      <!-- Shared entity counts — clickable to highlight -->
+      <div class="sidebar-section">
+        <div class="section-label">Shared connections</div>
+        <div id="shared-list"></div>
+      </div>
+
+      <!-- Visibility filters -->
+      <div class="sidebar-section">
+        <div class="section-label">Show / hide</div>
+        <div id="status-filter-list"></div>
+      </div>
+
+      <!-- Node type filters -->
+      <div class="sidebar-section">
+        <div class="section-label">Node types</div>
+        <div id="type-filter-list"></div>
+      </div>
+
+      <!-- Relationship filters -->
+      <div class="sidebar-section">
+        <div class="section-label">Relationships</div>
+        <div id="relation-filter-list"></div>
+      </div>
+
+      <!-- Visual legend -->
+      <div class="sidebar-section">
+        <div class="section-label">Legend</div>
+        <div id="legend-list"></div>
+      </div>
+
+      <!-- Search -->
+      <div class="sidebar-section">
+        <div class="section-label">Search</div>
+        <input id="search-input" type="text" placeholder="Search by name...">
+        <div id="search-hint"></div>
+      </div>
+
+      <!-- View -->
+      <div class="sidebar-section">
+        <div class="section-label">View</div>
+        <button class="ctrl-btn" onclick="resetView()">Fit graph to screen</button>
+      </div>
+
+    </aside>
+
+    <!-- ── Canvas ────────────────────────────────────────────────── -->
+    <main id="canvas-wrap">
+      <div id="graph-canvas"></div>
+      <div id="loading-overlay">
+        <div id="loading-label">Laying out graph...</div>
+        <div id="loading-bar-wrap"><div id="loading-bar"></div></div>
+      </div>
+    </main>
+
+    <!-- ── Details panel ─────────────────────────────────────────── -->
+    <aside id="details-panel" class="closed">
+      <div id="details-header">
+        <span id="details-header-label">Node details</span>
+        <button id="close-btn" onclick="closeDetails()">Close</button>
+      </div>
+      <div id="details-body"></div>
+    </aside>
+
+  </div>
+
+
+  <script>
+    const GRAPH_DATA = {"meta": {"mode": "compare", "title": "Alzheimer disease vs Parkinson disease", "summary": "Alzheimer disease and Parkinson disease share 55 drugs, 2 genes, and 3 phenotypes in this dataset.", "disease_a": {"id": "MONDO_0004975", "name": "Alzheimer disease", "description": "A progressive, neurodegenerative disease characterized by loss of function and death of nerve cells in several areas of the brain leading to loss of cognitive function such as memory and language."}, "disease_b": {"id": "MONDO_0005180", "name": "Parkinson disease", "description": "A progressive degenerative disorder of the central nervous system characterized by loss of dopamine producing neurons in the substantia nigra and the presence of Lewy bodies in the substantia nigra and locus coeruleus. Signs and symptoms include tremor which is most pronounced during rest, muscle rigidity, slowing of the voluntary movements, a tendency to fall back, and a mask-like facial expression."}, "shared_counts": {"DRG": 55, "GEN": 2, "PHE": 3}, "unique_counts_a": {"DRG": 30, "GEN": 15, "PHE": 13}, "unique_counts_b": {"DRG": 30, "GEN": 15, "PHE": 16}, "type_counts": {"DRG": 115, "GEN": 32, "PHE": 32}, "relation_counts": {"INDICATION": 169, "CONTRAINDICATION": 1, "ASSOCIATED_WITH": 34, "PHENOTYPE_PRESENT": 35}, "status_counts": {"disease": 2, "shared": 60, "unique_a": 58, "unique_b": 61}}, "nodes": [{"id": "MONDO_0004975", "label": "Alzheimer disease", "type": "DIS_A", "status": "disease", "size": 42, "props": {"description": "A progressive, neurodegenerative disease characterized by loss of function and death of nerve cells in several areas of the brain leading to loss of cognitive function such as memory and language.", "fixed": true, "x": -700, "y": 0}}, {"id": "MONDO_0005180", "label": "Parkinson disease", "type": "DIS_B", "status": "disease", "size": 42, "props": {"description": "A progressive degenerative disorder of the central nervous system characterized by loss of dopamine producing neurons in the substantia nigra and the presence of Lewy bodies in the substantia nigra and locus coeruleus. Signs and symptoms include tremor which is most pronounced during rest, muscle rigidity, slowing of the voluntary movements, a tendency to fall back, and a mask-like facial expression.", "fixed": true, "x": 700, "y": 0}}, {"id": "CHEMBL1201670", "label": "SARGRAMOSTIM", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "SARGRAMOSTIM", "drug_type": "Protein", "approved": "Yes"}}, {"id": "CHEMBL641", "label": "ATOMOXETINE", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "ATOMOXETINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL600", "label": "ACETYLCYSTEINE", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "ACETYLCYSTEINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL3989727", "label": "VITAMIN E", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "VITAMIN E", "drug_type": "Unknown", "approved": "Yes"}}, {"id": "CHEMBL1201066", "label": "VENLAFAXINE HYDROCHLO.", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "VENLAFAXINE HYDROCHLORIDE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL887", "label": "RASAGILINE", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "RASAGILINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL4519121", "label": "MEVIDALEN HYDROXYBENZ.", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "MEVIDALEN HYDROXYBENZOATE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL5095412", "label": "BUNTANETAP TARTRATE", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "BUNTANETAP TARTRATE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL807", "label": "MEMANTINE", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "MEMANTINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL3989690", "label": "TESOFENSINE", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "TESOFENSINE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2108724", "label": "SEMAGLUTIDE", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "SEMAGLUTIDE", "drug_type": "Protein", "approved": "Yes"}}, {"id": "CHEMBL1076903", "label": "VARENICLINE", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "VARENICLINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1200574", "label": "SODIUM CHLORIDE", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "SODIUM CHLORIDE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL3187683", "label": "ARUNDIC ACID", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "ARUNDIC ACID", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL301265", "label": "PRAMIPEXOLE", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "PRAMIPEXOLE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1200826", "label": "LITHIUM CARBONATE", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "LITHIUM CARBONATE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL493", "label": "BROMOCRIPTINE", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "BROMOCRIPTINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1433", "label": "DOXYCYCLINE ANHYDROUS", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "DOXYCYCLINE ANHYDROUS", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1464", "label": "WARFARIN", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "WARFARIN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1617", "label": "RIFAXIMIN", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "RIFAXIMIN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL5095419", "label": "FOSGONIMETON", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "FOSGONIMETON", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL972", "label": "SELEGILINE", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "SELEGILINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL4297417", "label": "BUNTANETAP", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "BUNTANETAP", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2448613", "label": "PIMAVANSERIN TARTRATE", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "PIMAVANSERIN TARTRATE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1286", "label": "LEVETIRACETAM", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "LEVETIRACETAM", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL2108466", "label": "GINKGO", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "GINKGO", "drug_type": "Unknown", "approved": "No"}}, {"id": "CHEMBL1200699", "label": "DOXYCYCLINE", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "DOXYCYCLINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1303", "label": "ROTIGOTINE", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "ROTIGOTINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL32", "label": "MOXIFLOXACIN", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "MOXIFLOXACIN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL637", "label": "VENLAFAXINE", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "VENLAFAXINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL655", "label": "MIDAZOLAM", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "MIDAZOLAM", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1794791", "label": "OXALOACETATE", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "OXALOACETATE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2107767", "label": "PALIRODEN", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "PALIRODEN", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL165", "label": "RESVERATROL", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "RESVERATROL", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL297453", "label": "EPIGALOCATECHIN GALLA.", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "EPIGALOCATECHIN GALLATE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL374478", "label": "RIFAMPIN", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "RIFAMPIN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL4084119", "label": "LIRAGLUTIDE", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "LIRAGLUTIDE", "drug_type": "Protein", "approved": "Yes"}}, {"id": "CHEMBL595", "label": "PIOGLITAZONE", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "PIOGLITAZONE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL3421729", "label": "MEVIDALEN", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "MEVIDALEN", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4297224", "label": "BLARCAMESINE", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "BLARCAMESINE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2111101", "label": "PIMAVANSERIN", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "PIMAVANSERIN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL636", "label": "RIVASTIGMINE", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "RIVASTIGMINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL502", "label": "DONEPEZIL", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "DONEPEZIL", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL4594269", "label": "BLARCAMESINE HYDROCHL.", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "BLARCAMESINE HYDROCHLORIDE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL1064", "label": "SIMVASTATIN", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "SIMVASTATIN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL3670800", "label": "LAZUCIRNON", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "LAZUCIRNON", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL52440", "label": "DEXTROMETHORPHAN", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "DEXTROMETHORPHAN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1201567", "label": "FILGRASTIM", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "FILGRASTIM", "drug_type": "Protein", "approved": "Yes"}}, {"id": "CHEMBL113", "label": "CAFFEINE", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "CAFFEINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1373", "label": "MODAFINIL", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "MODAFINIL", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL367149", "label": "DOCONEXENT", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "DOCONEXENT", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL796", "label": "METHYLPHENIDATE", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "METHYLPHENIDATE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL255863", "label": "NILOTINIB", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "NILOTINIB", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL4594351", "label": "TAK-071", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "TAK-071", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL5095213", "label": "FOSGONIMETON SODIUM", "type": "DRG", "status": "shared", "size": 16, "props": {"full_name": "FOSGONIMETON SODIUM", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL428880", "label": "CROMOLYN", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "CROMOLYN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL635", "label": "PREDNISONE", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "PREDNISONE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL4297245", "label": "DONANEMAB", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "DONANEMAB", "drug_type": "Antibody", "approved": "No"}}, {"id": "CHEMBL6", "label": "INDOMETHACIN", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "INDOMETHACIN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL98", "label": "VORINOSTAT", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "VORINOSTAT", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL2111051", "label": "TALSACLIDINE", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "TALSACLIDINE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL3545157", "label": "TIDEGLUSIB", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "TIDEGLUSIB", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2103849", "label": "UDENAFIL", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "UDENAFIL", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL1236802", "label": "XENON", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "XENON", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL4650231", "label": "SIMUFILAM HYDROCHLORI.", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "SIMUFILAM HYDROCHLORIDE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4297411", "label": "OCTAHYDROAMINOACRIDIN.", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "OCTAHYDROAMINOACRIDINE SUCCINATE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL862", "label": "GUANFACINE", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "GUANFACINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL260829", "label": "NEFIRACETAM", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "NEFIRACETAM", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL3544974", "label": "ASENAPINE MALEATE", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "ASENAPINE MALEATE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL198877", "label": "AUS-131", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "AUS-131", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4298060", "label": "SOY ISOFLAVONES", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "SOY ISOFLAVONES", "drug_type": "Unknown", "approved": "No"}}, {"id": "CHEMBL2110954", "label": "NERAMEXANE", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "NERAMEXANE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL5095032", "label": "FACINICLINE HYDROCHLO.", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "FACINICLINE HYDROCHLORIDE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL2179105", "label": "EDELINONTRINE", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "EDELINONTRINE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL1699", "label": "MEMANTINE HYDROCHLORI.", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "MEMANTINE HYDROCHLORIDE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL207538", "label": "BREXANOLONE", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "BREXANOLONE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1090771", "label": "AVAGACESTAT", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "AVAGACESTAT", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL1743058", "label": "PONEZUMAB", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "PONEZUMAB", "drug_type": "Antibody", "approved": "No"}}, {"id": "CHEMBL3301601", "label": "VERUBECESTAT", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "VERUBECESTAT", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL276832", "label": "HYDRALAZINE", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "HYDRALAZINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL33864", "label": "LIPOIC ACID, ALPHA", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "LIPOIC ACID, ALPHA", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL217092", "label": "SARACATINIB", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "SARACATINIB", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL717", "label": "MEDROXYPROGESTERONE A.", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "MEDROXYPROGESTERONE ACETATE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL3137323", "label": "ENCENICLINE HYDROCHLO.", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "ENCENICLINE HYDROCHLORIDE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL3545166", "label": "DRINABANT", "type": "DRG", "status": "unique_a", "size": 13, "props": {"full_name": "DRINABANT", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL1255582", "label": "FIPAMEZOLE", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "FIPAMEZOLE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL1200748", "label": "CARBIDOPA", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "CARBIDOPA", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1214124", "label": "PERAMPANEL", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "PERAMPANEL", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL2108380", "label": "LIATERMIN", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "LIATERMIN", "drug_type": "Protein", "approved": "No"}}, {"id": "CHEMBL660", "label": "AMANTADINE", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "AMANTADINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL49080", "label": "CLENBUTEROL", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "CLENBUTEROL", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL5095423", "label": "SELNOFLAST", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "SELNOFLAST", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL4074884", "label": "MITOQUINONE MESYLATE", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "MITOQUINONE MESYLATE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL215645", "label": "RIVASTIGMINE TARTRATE", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "RIVASTIGMINE TARTRATE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL59", "label": "DOPAMINE", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "DOPAMINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL4105630", "label": "ZURANOLONE", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "ZURANOLONE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL17350", "label": "TRAXOPRODIL", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "TRAXOPRODIL", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL1042", "label": "CHOLECALCIFEROL", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "CHOLECALCIFEROL", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1200383", "label": "BENZTROPINE MESYLATE", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "BENZTROPINE MESYLATE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL3769414", "label": "LENRISPODUN", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "LENRISPODUN", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL490", "label": "PAROXETINE", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "PAROXETINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1201256", "label": "TRIMETHOBENZAMIDE", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "TRIMETHOBENZAMIDE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1201478", "label": "POLYETHYLENE GLYCOL", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "POLYETHYLENE GLYCOL", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL1201203", "label": "BENZTROPINE", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "BENZTROPINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL2134724", "label": "IPRATROPIUM BROMIDE", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "IPRATROPIUM BROMIDE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL273481", "label": "MUSCIMOL", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "MUSCIMOL", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL3", "label": "NICOTINE", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "NICOTINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL2108336", "label": "LIXISENATIDE", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "LIXISENATIDE", "drug_type": "Protein", "approved": "Yes"}}, {"id": "CHEMBL1201227", "label": "CYCRIMINE", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "CYCRIMINE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1431", "label": "METFORMIN", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "METFORMIN", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL1200411", "label": "ROPINIROLE HYDROCHLOR.", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "ROPINIROLE HYDROCHLORIDE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL345237", "label": "PICLOZOTAN", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "PICLOZOTAN", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL160038", "label": "NEBICAPONE", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "NEBICAPONE", "drug_type": "Small molecule", "approved": "No"}}, {"id": "CHEMBL161", "label": "CEFTRIAXONE", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "CEFTRIAXONE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "CHEMBL157138", "label": "LISURIDE", "type": "DRG", "status": "unique_b", "size": 13, "props": {"full_name": "LISURIDE", "drug_type": "Small molecule", "approved": "Yes"}}, {"id": "ENSG00000072694", "label": "FCGR2B", "type": "GEN", "status": "shared", "size": 14, "props": {"full_name": "Fc gamma receptor IIb", "biotype": "protein_coding"}}, {"id": "ENSG00000089250", "label": "NOS1", "type": "GEN", "status": "shared", "size": 14, "props": {"full_name": "nitric oxide synthase 1", "biotype": "protein_coding"}}, {"id": "ENSG00000140090", "label": "SLC24A4", "type": "GEN", "status": "unique_a", "size": 11, "props": {"full_name": "solute carrier family 24 member 4", "biotype": "protein_coding"}}, {"id": "ENSG00000013293", "label": "SLC7A14", "type": "GEN", "status": "unique_a", "size": 11, "props": {"full_name": "solute carrier family 7 member 14", "biotype": "protein_coding"}}, {"id": "ENSG00000151090", "label": "THRB", "type": "GEN", "status": "unique_a", "size": 11, "props": {"full_name": "thyroid hormone receptor beta", "biotype": "protein_coding"}}, {"id": "ENSG00000136717", "label": "BIN1", "type": "GEN", "status": "unique_a", "size": 11, "props": {"full_name": "bridging integrator 1", "biotype": "protein_coding"}}, {"id": "ENSG00000069849", "label": "ATP1B3", "type": "GEN", "status": "unique_a", "size": 11, "props": {"full_name": "ATPase Na+/K+ transporting subunit beta 3", "biotype": "protein_coding"}}, {"id": "ENSG00000156475", "label": "PPP2R2B", "type": "GEN", "status": "unique_a", "size": 11, "props": {"full_name": "protein phosphatase 2 regulatory subunit Bbeta", "biotype": "protein_coding"}}, {"id": "ENSG00000120860", "label": "WASHC3", "type": "GEN", "status": "unique_a", "size": 11, "props": {"full_name": "WASH complex subunit 3", "biotype": "protein_coding"}}, {"id": "ENSG00000140836", "label": "ZFHX3", "type": "GEN", "status": "unique_a", "size": 11, "props": {"full_name": "zinc finger homeobox 3", "biotype": "protein_coding"}}, {"id": "ENSG00000100796", "label": "PPP4R3A", "type": "GEN", "status": "unique_a", "size": 11, "props": {"full_name": "protein phosphatase 4 regulatory subunit 3A", "biotype": "protein_coding"}}, {"id": "ENSG00000130957", "label": "FBP2", "type": "GEN", "status": "unique_a", "size": 11, "props": {"full_name": "fructose-bisphosphatase 2", "biotype": "protein_coding"}}, {"id": "ENSG00000150471", "label": "ADGRL3", "type": "GEN", "status": "unique_a", "size": 11, "props": {"full_name": "adhesion G protein-coupled receptor L3", "biotype": "protein_coding"}}, {"id": "ENSG00000085514", "label": "PILRA", "type": "GEN", "status": "unique_a", "size": 11, "props": {"full_name": "paired immunoglobin like type 2 receptor alpha", "biotype": "protein_coding"}}, {"id": "ENSG00000110079", "label": "MS4A4A", "type": "GEN", "status": "unique_a", "size": 11, "props": {"full_name": "membrane spanning 4-domains A4A", "biotype": "protein_coding"}}, {"id": "ENSG00000121807", "label": "CCR2", "type": "GEN", "status": "unique_a", "size": 11, "props": {"full_name": "C-C motif chemokine receptor 2", "biotype": "protein_coding"}}, {"id": "ENSG00000129993", "label": "CBFA2T3", "type": "GEN", "status": "unique_a", "size": 11, "props": {"full_name": "CBFA2/RUNX1 partner transcriptional co-repressor 3", "biotype": "protein_coding"}}, {"id": "ENSG00000009335", "label": "UBE3C", "type": "GEN", "status": "unique_b", "size": 11, "props": {"full_name": "ubiquitin protein ligase E3C", "biotype": "protein_coding"}}, {"id": "ENSG00000116783", "label": "TNNI3K", "type": "GEN", "status": "unique_b", "size": 11, "props": {"full_name": "TNNI3 interacting kinase", "biotype": "protein_coding"}}, {"id": "ENSG00000109270", "label": "LAMTOR3", "type": "GEN", "status": "unique_b", "size": 11, "props": {"full_name": "late endosomal/lysosomal adaptor, MAPK and MTOR activator 3", "biotype": "protein_coding"}}, {"id": "ENSG00000057663", "label": "ATG5", "type": "GEN", "status": "unique_b", "size": 11, "props": {"full_name": "autophagy related 5", "biotype": "protein_coding"}}, {"id": "ENSG00000010810", "label": "FYN", "type": "GEN", "status": "unique_b", "size": 11, "props": {"full_name": "FYN proto-oncogene, Src family tyrosine kinase", "biotype": "protein_coding"}}, {"id": "ENSG00000101384", "label": "JAG1", "type": "GEN", "status": "unique_b", "size": 11, "props": {"full_name": "jagged canonical Notch ligand 1", "biotype": "protein_coding"}}, {"id": "ENSG00000068697", "label": "LAPTM4A", "type": "GEN", "status": "unique_b", "size": 11, "props": {"full_name": "lysosomal protein transmembrane 4 alpha", "biotype": "protein_coding"}}, {"id": "ENSG00000080839", "label": "RBL1", "type": "GEN", "status": "unique_b", "size": 11, "props": {"full_name": "RB transcriptional corepressor like 1", "biotype": "protein_coding"}}, {"id": "ENSG00000104936", "label": "DMPK", "type": "GEN", "status": "unique_b", "size": 11, "props": {"full_name": "DM1 protein kinase", "biotype": "protein_coding"}}, {"id": "ENSG00000106617", "label": "PRKAG2", "type": "GEN", "status": "unique_b", "size": 11, "props": {"full_name": "protein kinase AMP-activated non-catalytic subunit gamma 2", "biotype": "protein_coding"}}, {"id": "ENSG00000186868", "label": "MAPT", "type": "GEN", "status": "unique_b", "size": 11, "props": {"full_name": "microtubule associated protein tau", "biotype": "protein_coding"}}, {"id": "ENSG00000048462", "label": "TNFRSF17", "type": "GEN", "status": "unique_b", "size": 11, "props": {"full_name": "TNF receptor superfamily member 17", "biotype": "protein_coding"}}, {"id": "ENSG00000105974", "label": "CAV1", "type": "GEN", "status": "unique_b", "size": 11, "props": {"full_name": "caveolin 1", "biotype": "protein_coding"}}, {"id": "ENSG00000061936", "label": "SFSWAP", "type": "GEN", "status": "unique_b", "size": 11, "props": {"full_name": "splicing factor SWAP", "biotype": "protein_coding"}}, {"id": "ENSG00000169057", "label": "MECP2", "type": "GEN", "status": "unique_b", "size": 11, "props": {"full_name": "methyl-CpG binding protein 2", "biotype": "protein_coding"}}, {"id": "HP_0000716", "label": "Depression", "type": "PHE", "status": "shared", "size": 13, "props": {}}, {"id": "HP_0000726", "label": "Dementia", "type": "PHE", "status": "shared", "size": 13, "props": {}}, {"id": "HP_0000006", "label": "Autosomal dominant inheritance", "type": "PHE", "status": "shared", "size": 13, "props": {}}, {"id": "HP_0002423", "label": "Long-tract sign", "type": "PHE", "status": "unique_a", "size": 11, "props": {}}, {"id": "HP_0003581", "label": "Adult onset", "type": "PHE", "status": "unique_a", "size": 11, "props": {}}, {"id": "HP_0100256", "label": "Senile plaques", "type": "PHE", "status": "unique_a", "size": 11, "props": {}}, {"id": "HP_0410054", "label": "Decreased circulating GABA concentration", "type": "PHE", "status": "unique_a", "size": 11, "props": {}}, {"id": "HP_0002071", "label": "Abnormality of extrapyramidal motor function", "type": "PHE", "status": "unique_a", "size": 11, "props": {}}, {"id": "HP_0003584", "label": "Late onset", "type": "PHE", "status": "unique_a", "size": 11, "props": {}}, {"id": "HP_0002120", "label": "Cerebral cortical atrophy", "type": "PHE", "status": "unique_a", "size": 11, "props": {}}, {"id": "HP_0002354", "label": "Memory impairment", "type": "PHE", "status": "unique_a", "size": 11, "props": {}}, {"id": "HP_0000734", "label": "Disinhibition", "type": "PHE", "status": "unique_a", "size": 11, "props": {}}, {"id": "HP_0410170", "label": "Hippocampal atrophy", "type": "PHE", "status": "unique_a", "size": 11, "props": {}}, {"id": "HP_0002185", "label": "Neurofibrillary tangles", "type": "PHE", "status": "unique_a", "size": 11, "props": {}}, {"id": "HP_0001300", "label": "Parkinsonism", "type": "PHE", "status": "unique_a", "size": 11, "props": {}}, {"id": "HP_0002511", "label": "Alzheimer disease", "type": "PHE", "status": "unique_a", "size": 11, "props": {}}, {"id": "HP_0003621", "label": "Juvenile onset", "type": "PHE", "status": "unique_b", "size": 11, "props": {}}, {"id": "HP_0001645", "label": "Sudden cardiac death", "type": "PHE", "status": "unique_b", "size": 11, "props": {}}, {"id": "HP_0005165", "label": "Shortened PR interval", "type": "PHE", "status": "unique_b", "size": 11, "props": {}}, {"id": "HP_0006684", "label": "Ventricular preexcitation with multiple accessory pathways", "type": "PHE", "status": "unique_b", "size": 11, "props": {}}, {"id": "HP_0004309", "label": "Ventricular preexcitation", "type": "PHE", "status": "unique_b", "size": 11, "props": {}}, {"id": "HP_0004757", "label": "Paroxysmal atrial fibrillation", "type": "PHE", "status": "unique_b", "size": 11, "props": {}}, {"id": "HP_0011462", "label": "Young adult onset", "type": "PHE", "status": "unique_b", "size": 11, "props": {}}, {"id": "HP_0001962", "label": "Palpitations", "type": "PHE", "status": "unique_b", "size": 11, "props": {}}, {"id": "HP_0000298", "label": "Mask-like facies", "type": "PHE", "status": "unique_b", "size": 11, "props": {}}, {"id": "HP_0011463", "label": "Childhood onset", "type": "PHE", "status": "unique_b", "size": 11, "props": {}}, {"id": "HP_0000012", "label": "Urinary urgency", "type": "PHE", "status": "unique_b", "size": 11, "props": {}}, {"id": "HP_0000738", "label": "Hallucinations", "type": "PHE", "status": "unique_b", "size": 11, "props": {}}, {"id": "HP_0006677", "label": "Prolonged QRS complex", "type": "PHE", "status": "unique_b", "size": 11, "props": {}}, {"id": "HP_0001279", "label": "Syncope", "type": "PHE", "status": "unique_b", "size": 11, "props": {}}, {"id": "HP_0004749", "label": "Atrial flutter", "type": "PHE", "status": "unique_b", "size": 11, "props": {}}, {"id": "HP_0001716", "label": "Wolff-Parkinson-White syndrome", "type": "PHE", "status": "unique_b", "size": 11, "props": {}}], "edges": [{"id": 0, "from": "CHEMBL1201670", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 1, "from": "CHEMBL1201670", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 2, "from": "CHEMBL641", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 3, "from": "CHEMBL641", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 4, "from": "CHEMBL600", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 5, "from": "CHEMBL600", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 6, "from": "CHEMBL3989727", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 7, "from": "CHEMBL3989727", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 8, "from": "CHEMBL1201066", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 9, "from": "CHEMBL1201066", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 10, "from": "CHEMBL887", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 11, "from": "CHEMBL887", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 12, "from": "CHEMBL4519121", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 13, "from": "CHEMBL4519121", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 14, "from": "CHEMBL5095412", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 15, "from": "CHEMBL5095412", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 16, "from": "CHEMBL807", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 17, "from": "CHEMBL807", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 18, "from": "CHEMBL3989690", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 19, "from": "CHEMBL3989690", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 20, "from": "CHEMBL2108724", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 21, "from": "CHEMBL2108724", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 22, "from": "CHEMBL1076903", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 23, "from": "CHEMBL1076903", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 24, "from": "CHEMBL1200574", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 25, "from": "CHEMBL1200574", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 26, "from": "CHEMBL3187683", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 27, "from": "CHEMBL3187683", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 28, "from": "CHEMBL301265", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 29, "from": "CHEMBL301265", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 30, "from": "CHEMBL1200826", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 31, "from": "CHEMBL1200826", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 32, "from": "CHEMBL493", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 33, "from": "CHEMBL493", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 34, "from": "CHEMBL1433", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 35, "from": "CHEMBL1433", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 36, "from": "CHEMBL1464", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 37, "from": "CHEMBL1464", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 38, "from": "CHEMBL1617", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 39, "from": "CHEMBL1617", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 40, "from": "CHEMBL5095419", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 41, "from": "CHEMBL5095419", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 42, "from": "CHEMBL972", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 43, "from": "CHEMBL972", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 44, "from": "CHEMBL4297417", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 45, "from": "CHEMBL4297417", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 46, "from": "CHEMBL2448613", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 47, "from": "CHEMBL2448613", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 48, "from": "CHEMBL1286", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 49, "from": "CHEMBL1286", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 50, "from": "CHEMBL2108466", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 51, "from": "CHEMBL2108466", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 52, "from": "CHEMBL1200699", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 53, "from": "CHEMBL1200699", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 54, "from": "CHEMBL1303", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 55, "from": "CHEMBL1303", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 56, "from": "CHEMBL32", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 57, "from": "CHEMBL32", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 58, "from": "CHEMBL637", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 59, "from": "CHEMBL637", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 60, "from": "CHEMBL655", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 61, "from": "CHEMBL655", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 62, "from": "CHEMBL1794791", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 63, "from": "CHEMBL1794791", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 64, "from": "CHEMBL2107767", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 65, "from": "CHEMBL2107767", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 66, "from": "CHEMBL165", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 67, "from": "CHEMBL165", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 68, "from": "CHEMBL297453", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 69, "from": "CHEMBL297453", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 70, "from": "CHEMBL374478", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 71, "from": "CHEMBL374478", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 72, "from": "CHEMBL4084119", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 73, "from": "CHEMBL4084119", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 74, "from": "CHEMBL595", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 75, "from": "CHEMBL595", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 76, "from": "CHEMBL3421729", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 77, "from": "CHEMBL3421729", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 78, "from": "CHEMBL4297224", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 79, "from": "CHEMBL4297224", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 80, "from": "CHEMBL2111101", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 81, "from": "CHEMBL2111101", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 82, "from": "CHEMBL636", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 83, "from": "CHEMBL636", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 84, "from": "CHEMBL502", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 85, "from": "CHEMBL502", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 86, "from": "CHEMBL4594269", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 87, "from": "CHEMBL4594269", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 88, "from": "CHEMBL1064", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 89, "from": "CHEMBL1064", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 90, "from": "CHEMBL3670800", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 91, "from": "CHEMBL3670800", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 92, "from": "CHEMBL52440", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 93, "from": "CHEMBL52440", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 94, "from": "CHEMBL1201567", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 95, "from": "CHEMBL1201567", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 96, "from": "CHEMBL113", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 97, "from": "CHEMBL113", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 98, "from": "CHEMBL1373", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 99, "from": "CHEMBL1373", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 100, "from": "CHEMBL367149", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 101, "from": "CHEMBL367149", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 102, "from": "CHEMBL796", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 103, "from": "CHEMBL796", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 104, "from": "CHEMBL255863", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 105, "from": "CHEMBL255863", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 106, "from": "CHEMBL4594351", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 107, "from": "CHEMBL4594351", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 108, "from": "CHEMBL5095213", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 109, "from": "CHEMBL5095213", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 110, "from": "CHEMBL428880", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 111, "from": "CHEMBL635", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 112, "from": "CHEMBL4297245", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 113, "from": "CHEMBL6", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 114, "from": "CHEMBL98", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 115, "from": "CHEMBL2111051", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 116, "from": "CHEMBL3545157", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 117, "from": "CHEMBL2103849", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 118, "from": "CHEMBL1236802", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 119, "from": "CHEMBL4650231", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 120, "from": "CHEMBL4297411", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 121, "from": "CHEMBL862", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 122, "from": "CHEMBL260829", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 123, "from": "CHEMBL3544974", "to": "MONDO_0004975", "relation": "CONTRAINDICATION"}, {"id": 124, "from": "CHEMBL198877", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 125, "from": "CHEMBL4298060", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 126, "from": "CHEMBL2110954", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 127, "from": "CHEMBL5095032", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 128, "from": "CHEMBL2179105", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 129, "from": "CHEMBL1699", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 130, "from": "CHEMBL207538", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 131, "from": "CHEMBL1090771", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 132, "from": "CHEMBL1743058", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 133, "from": "CHEMBL3301601", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 134, "from": "CHEMBL276832", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 135, "from": "CHEMBL33864", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 136, "from": "CHEMBL217092", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 137, "from": "CHEMBL717", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 138, "from": "CHEMBL3137323", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 139, "from": "CHEMBL3545166", "to": "MONDO_0004975", "relation": "INDICATION"}, {"id": 140, "from": "CHEMBL1255582", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 141, "from": "CHEMBL1200748", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 142, "from": "CHEMBL1214124", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 143, "from": "CHEMBL2108380", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 144, "from": "CHEMBL660", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 145, "from": "CHEMBL49080", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 146, "from": "CHEMBL5095423", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 147, "from": "CHEMBL4074884", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 148, "from": "CHEMBL215645", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 149, "from": "CHEMBL59", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 150, "from": "CHEMBL4105630", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 151, "from": "CHEMBL17350", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 152, "from": "CHEMBL1042", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 153, "from": "CHEMBL1200383", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 154, "from": "CHEMBL3769414", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 155, "from": "CHEMBL490", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 156, "from": "CHEMBL1201256", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 157, "from": "CHEMBL1201478", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 158, "from": "CHEMBL1201203", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 159, "from": "CHEMBL2134724", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 160, "from": "CHEMBL273481", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 161, "from": "CHEMBL3", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 162, "from": "CHEMBL2108336", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 163, "from": "CHEMBL1201227", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 164, "from": "CHEMBL1431", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 165, "from": "CHEMBL1200411", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 166, "from": "CHEMBL345237", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 167, "from": "CHEMBL160038", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 168, "from": "CHEMBL161", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 169, "from": "CHEMBL157138", "to": "MONDO_0005180", "relation": "INDICATION"}, {"id": 170, "from": "MONDO_0004975", "to": "ENSG00000072694", "relation": "ASSOCIATED_WITH"}, {"id": 171, "from": "MONDO_0005180", "to": "ENSG00000072694", "relation": "ASSOCIATED_WITH"}, {"id": 172, "from": "MONDO_0004975", "to": "ENSG00000089250", "relation": "ASSOCIATED_WITH"}, {"id": 173, "from": "MONDO_0005180", "to": "ENSG00000089250", "relation": "ASSOCIATED_WITH"}, {"id": 174, "from": "MONDO_0004975", "to": "ENSG00000140090", "relation": "ASSOCIATED_WITH"}, {"id": 175, "from": "MONDO_0004975", "to": "ENSG00000013293", "relation": "ASSOCIATED_WITH"}, {"id": 176, "from": "MONDO_0004975", "to": "ENSG00000151090", "relation": "ASSOCIATED_WITH"}, {"id": 177, "from": "MONDO_0004975", "to": "ENSG00000136717", "relation": "ASSOCIATED_WITH"}, {"id": 178, "from": "MONDO_0004975", "to": "ENSG00000069849", "relation": "ASSOCIATED_WITH"}, {"id": 179, "from": "MONDO_0004975", "to": "ENSG00000156475", "relation": "ASSOCIATED_WITH"}, {"id": 180, "from": "MONDO_0004975", "to": "ENSG00000120860", "relation": "ASSOCIATED_WITH"}, {"id": 181, "from": "MONDO_0004975", "to": "ENSG00000140836", "relation": "ASSOCIATED_WITH"}, {"id": 182, "from": "MONDO_0004975", "to": "ENSG00000100796", "relation": "ASSOCIATED_WITH"}, {"id": 183, "from": "MONDO_0004975", "to": "ENSG00000130957", "relation": "ASSOCIATED_WITH"}, {"id": 184, "from": "MONDO_0004975", "to": "ENSG00000150471", "relation": "ASSOCIATED_WITH"}, {"id": 185, "from": "MONDO_0004975", "to": "ENSG00000085514", "relation": "ASSOCIATED_WITH"}, {"id": 186, "from": "MONDO_0004975", "to": "ENSG00000110079", "relation": "ASSOCIATED_WITH"}, {"id": 187, "from": "MONDO_0004975", "to": "ENSG00000121807", "relation": "ASSOCIATED_WITH"}, {"id": 188, "from": "MONDO_0004975", "to": "ENSG00000129993", "relation": "ASSOCIATED_WITH"}, {"id": 189, "from": "MONDO_0005180", "to": "ENSG00000009335", "relation": "ASSOCIATED_WITH"}, {"id": 190, "from": "MONDO_0005180", "to": "ENSG00000116783", "relation": "ASSOCIATED_WITH"}, {"id": 191, "from": "MONDO_0005180", "to": "ENSG00000109270", "relation": "ASSOCIATED_WITH"}, {"id": 192, "from": "MONDO_0005180", "to": "ENSG00000057663", "relation": "ASSOCIATED_WITH"}, {"id": 193, "from": "MONDO_0005180", "to": "ENSG00000010810", "relation": "ASSOCIATED_WITH"}, {"id": 194, "from": "MONDO_0005180", "to": "ENSG00000101384", "relation": "ASSOCIATED_WITH"}, {"id": 195, "from": "MONDO_0005180", "to": "ENSG00000068697", "relation": "ASSOCIATED_WITH"}, {"id": 196, "from": "MONDO_0005180", "to": "ENSG00000080839", "relation": "ASSOCIATED_WITH"}, {"id": 197, "from": "MONDO_0005180", "to": "ENSG00000104936", "relation": "ASSOCIATED_WITH"}, {"id": 198, "from": "MONDO_0005180", "to": "ENSG00000106617", "relation": "ASSOCIATED_WITH"}, {"id": 199, "from": "MONDO_0005180", "to": "ENSG00000186868", "relation": "ASSOCIATED_WITH"}, {"id": 200, "from": "MONDO_0005180", "to": "ENSG00000048462", "relation": "ASSOCIATED_WITH"}, {"id": 201, "from": "MONDO_0005180", "to": "ENSG00000105974", "relation": "ASSOCIATED_WITH"}, {"id": 202, "from": "MONDO_0005180", "to": "ENSG00000061936", "relation": "ASSOCIATED_WITH"}, {"id": 203, "from": "MONDO_0005180", "to": "ENSG00000169057", "relation": "ASSOCIATED_WITH"}, {"id": 204, "from": "MONDO_0004975", "to": "HP_0000716", "relation": "PHENOTYPE_PRESENT"}, {"id": 205, "from": "MONDO_0005180", "to": "HP_0000716", "relation": "PHENOTYPE_PRESENT"}, {"id": 206, "from": "MONDO_0004975", "to": "HP_0000726", "relation": "PHENOTYPE_PRESENT"}, {"id": 207, "from": "MONDO_0005180", "to": "HP_0000726", "relation": "PHENOTYPE_PRESENT"}, {"id": 208, "from": "MONDO_0004975", "to": "HP_0000006", "relation": "PHENOTYPE_PRESENT"}, {"id": 209, "from": "MONDO_0005180", "to": "HP_0000006", "relation": "PHENOTYPE_PRESENT"}, {"id": 210, "from": "MONDO_0004975", "to": "HP_0002423", "relation": "PHENOTYPE_PRESENT"}, {"id": 211, "from": "MONDO_0004975", "to": "HP_0003581", "relation": "PHENOTYPE_PRESENT"}, {"id": 212, "from": "MONDO_0004975", "to": "HP_0100256", "relation": "PHENOTYPE_PRESENT"}, {"id": 213, "from": "MONDO_0004975", "to": "HP_0410054", "relation": "PHENOTYPE_PRESENT"}, {"id": 214, "from": "MONDO_0004975", "to": "HP_0002071", "relation": "PHENOTYPE_PRESENT"}, {"id": 215, "from": "MONDO_0004975", "to": "HP_0003584", "relation": "PHENOTYPE_PRESENT"}, {"id": 216, "from": "MONDO_0004975", "to": "HP_0002120", "relation": "PHENOTYPE_PRESENT"}, {"id": 217, "from": "MONDO_0004975", "to": "HP_0002354", "relation": "PHENOTYPE_PRESENT"}, {"id": 218, "from": "MONDO_0004975", "to": "HP_0000734", "relation": "PHENOTYPE_PRESENT"}, {"id": 219, "from": "MONDO_0004975", "to": "HP_0410170", "relation": "PHENOTYPE_PRESENT"}, {"id": 220, "from": "MONDO_0004975", "to": "HP_0002185", "relation": "PHENOTYPE_PRESENT"}, {"id": 221, "from": "MONDO_0004975", "to": "HP_0001300", "relation": "PHENOTYPE_PRESENT"}, {"id": 222, "from": "MONDO_0004975", "to": "HP_0002511", "relation": "PHENOTYPE_PRESENT"}, {"id": 223, "from": "MONDO_0005180", "to": "HP_0003621", "relation": "PHENOTYPE_PRESENT"}, {"id": 224, "from": "MONDO_0005180", "to": "HP_0001645", "relation": "PHENOTYPE_PRESENT"}, {"id": 225, "from": "MONDO_0005180", "to": "HP_0005165", "relation": "PHENOTYPE_PRESENT"}, {"id": 226, "from": "MONDO_0005180", "to": "HP_0006684", "relation": "PHENOTYPE_PRESENT"}, {"id": 227, "from": "MONDO_0005180", "to": "HP_0004309", "relation": "PHENOTYPE_PRESENT"}, {"id": 228, "from": "MONDO_0005180", "to": "HP_0004757", "relation": "PHENOTYPE_PRESENT"}, {"id": 229, "from": "MONDO_0005180", "to": "HP_0011462", "relation": "PHENOTYPE_PRESENT"}, {"id": 230, "from": "MONDO_0005180", "to": "HP_0001962", "relation": "PHENOTYPE_PRESENT"}, {"id": 231, "from": "MONDO_0005180", "to": "HP_0000298", "relation": "PHENOTYPE_PRESENT"}, {"id": 232, "from": "MONDO_0005180", "to": "HP_0011463", "relation": "PHENOTYPE_PRESENT"}, {"id": 233, "from": "MONDO_0005180", "to": "HP_0000012", "relation": "PHENOTYPE_PRESENT"}, {"id": 234, "from": "MONDO_0005180", "to": "HP_0000738", "relation": "PHENOTYPE_PRESENT"}, {"id": 235, "from": "MONDO_0005180", "to": "HP_0006677", "relation": "PHENOTYPE_PRESENT"}, {"id": 236, "from": "MONDO_0005180", "to": "HP_0001279", "relation": "PHENOTYPE_PRESENT"}, {"id": 237, "from": "MONDO_0005180", "to": "HP_0004749", "relation": "PHENOTYPE_PRESENT"}, {"id": 238, "from": "MONDO_0005180", "to": "HP_0001716", "relation": "PHENOTYPE_PRESENT"}]};
+
+    /*
+     * Visual configuration.
+     *
+     * Each entity type has two color variants:
+     *   full    — for shared entities (most prominent, in the bridge)
+     *   muted   — for unique entities (recede toward their disease anchor)
+     *
+     * Adding a new entity type: insert an entry here.
+     * The rest of the app derives colors, filters, and legends from this object.
+     */
+    const NODE_CONFIG = {
+      DIS_A: {
+        label:      "Disease A",
+        full:       { bg: "#FAECE7", border: "#993C1D", font: "#4A1B0C" },
+        muted:      { bg: "#FAECE7", border: "#993C1D", font: "#4A1B0C" },
+      },
+      DIS_B: {
+        label:      "Disease B",
+        full:       { bg: "#EDF2FF", border: "#2B55CC", font: "#162B66" },
+        muted:      { bg: "#EDF2FF", border: "#2B55CC", font: "#162B66" },
+      },
+      DRG: {
+        label:      "Drug",
+        full:       { bg: "#EEEDFE", border: "#534AB7", font: "#26215C" },
+        muted:      { bg: "#F6F5FF", border: "#C0BCEC", font: "#5F5A9A" },
+      },
+      GEN: {
+        label:      "Gene",
+        full:       { bg: "#E1F5EE", border: "#0F6E56", font: "#04342C" },
+        muted:      { bg: "#EEF8F3", border: "#9DD4BF", font: "#3A7A68" },
+      },
+      PHE: {
+        label:      "Phenotype",
+        full:       { bg: "#FAEEDA", border: "#854F0B", font: "#412402" },
+        muted:      { bg: "#FEF8EE", border: "#DDB97A", font: "#7A5020" },
+      },
+    };
+
+    const EDGE_CONFIG = {
+      INDICATION:        { label: "Indication",        color: "#0F6E56" },
+      CONTRAINDICATION:  { label: "Contraindication",  color: "#D85A30" },
+      OFF_LABEL_USE:     { label: "Off-label use",     color: "#BA7517" },
+      ASSOCIATED_WITH:   { label: "Associated with",   color: "#534AB7" },
+      PHENOTYPE_PRESENT: { label: "Phenotype present", color: "#854F0B" },
+    };
+
+    /* Status labels shown in filters and legend */
+    const STATUS_CONFIG = {
+      shared:   { label: "Shared (bridge entities)",       color: "#534AB7" },
+      unique_a: { label: "Unique to " + GRAPH_DATA.meta.disease_a.name, color: "#D85A30" },
+      unique_b: { label: "Unique to " + GRAPH_DATA.meta.disease_b.name, color: "#4070EE" },
+    };
+
+    function getExternalUrl(nodeId, nodeType) {
+      const curie  = nodeId.replace("_", ":");
+      const prefix = nodeId.split("_")[0];
+      if (nodeType === "DIS_A" || nodeType === "DIS_B") {
+        if (prefix === "MONDO")    return "https://monarchinitiative.org/disease/" + curie;
+        if (prefix === "EFO")      return "https://www.ebi.ac.uk/efo/" + nodeId;
+        if (prefix === "OMIM")     return "https://www.omim.org/entry/" + nodeId.split("_")[1];
+      }
+      if (nodeType === "DRG") {
+        if (nodeId.startsWith("DB"))     return "https://go.drugbank.com/drugs/" + nodeId;
+        if (nodeId.startsWith("CHEMBL")) return "https://www.ebi.ac.uk/chembl/compound_report_card/" + nodeId;
+      }
+      if (nodeType === "GEN") return "https://www.ncbi.nlm.nih.gov/gene/?term=" + nodeId;
+      if (nodeType === "PHE" && prefix === "HP") return "https://hpo.jax.org/app/browse/term/" + curie;
+      return null;
+    }
+
+    /* ── State ─────────────────────────────────────────────────────── */
+    let network  = null;
+    let allNodes = null;
+    let allEdges = null;
+
+    /* Pre-built lookups for the details panel — drug/gene relation to each disease */
+    const relToA = {};
+    const relToB = {};
+    GRAPH_DATA.edges.forEach(function (e) {
+      if (e.to === GRAPH_DATA.meta.disease_a.id || e.from === GRAPH_DATA.meta.disease_a.id) {
+        const entity = e.to === GRAPH_DATA.meta.disease_a.id ? e.from : e.to;
+        relToA[entity] = e.relation;
+      }
+      if (e.to === GRAPH_DATA.meta.disease_b.id || e.from === GRAPH_DATA.meta.disease_b.id) {
+        const entity = e.to === GRAPH_DATA.meta.disease_b.id ? e.from : e.to;
+        relToB[entity] = e.relation;
+      }
+    });
+
+    /* ── Entry point ────────────────────────────────────────────────── */
+    document.addEventListener("DOMContentLoaded", function () {
+      populateSidebar();
+      buildGraph();
+      attachSearch();
+    });
+
+    /* ── Sidebar ────────────────────────────────────────────────────── */
+    function populateSidebar() {
+      const meta = GRAPH_DATA.meta;
+      const da   = meta.disease_a;
+      const db   = meta.disease_b;
+
+      /* Header */
+      document.getElementById("header-name-a").textContent = da.name;
+      document.getElementById("header-name-b").textContent = db.name;
+
+      /* Summary strip */
+      document.getElementById("summary-text").textContent = meta.summary;
+
+      /* Shared count badges in summary strip */
+      const badgesEl = document.getElementById("shared-badges");
+      const typeLabels = { DRG: "Drugs", GEN: "Genes", PHE: "Phenotypes" };
+      Object.entries(meta.shared_counts || {}).forEach(function ([type, count]) {
+        if (count === 0) return;
+        const btn = document.createElement("button");
+        btn.className   = "shared-badge";
+        btn.textContent = typeLabels[type] + ": " + count;
+        btn.onclick     = function () { highlightShared(type, btn); };
+        badgesEl.appendChild(btn);
+      });
+
+      /* Disease cards */
+      document.getElementById("card-name-a").textContent   = da.name;
+      document.getElementById("card-id-a").textContent     = da.id;
+      document.getElementById("card-counts-a").textContent =
+        (meta.shared_counts.DRG || 0) + " shared drugs, "
+        + (meta.unique_counts_a.DRG || 0) + " unique";
+
+      document.getElementById("card-name-b").textContent   = db.name;
+      document.getElementById("card-id-b").textContent     = db.id;
+      document.getElementById("card-counts-b").textContent =
+        (meta.shared_counts.DRG || 0) + " shared drugs, "
+        + (meta.unique_counts_b.DRG || 0) + " unique";
+
+      /* Shared entity list (clickable rows) */
+      const sharedList = document.getElementById("shared-list");
+      const typeColors = { DRG: "#534AB7", GEN: "#0F6E56", PHE: "#854F0B" };
+      Object.entries(meta.shared_counts || {}).forEach(function ([type, count]) {
+        const cfg   = NODE_CONFIG[type] || {};
+        const color = typeColors[type] || "#888";
+        const row   = document.createElement("div");
+        row.className = "shared-row";
+        row.innerHTML =
+          '<div class="shared-row-left">'
+          + '<span class="shared-swatch" style="background:' + color + '"></span>'
+          + (cfg.label || type)
+          + '</div>'
+          + '<span class="shared-row-count">' + count + '</span>';
+        row.onclick = function () { highlightShared(type, null); };
+        sharedList.appendChild(row);
+      });
+
+      /* Status filters (shared / unique_a / unique_b) */
+      const statusList = document.getElementById("status-filter-list");
+      Object.entries(STATUS_CONFIG).forEach(function ([status, cfg]) {
+        statusList.appendChild(makeFilterRow("status", status, cfg.label, null, cfg.color));
+      });
+
+      /* Node type filters */
+      const typeList = document.getElementById("type-filter-list");
+      Object.entries(meta.type_counts || {}).forEach(function ([type, count]) {
+        const cfg   = NODE_CONFIG[type] || {};
+        const color = cfg.full ? cfg.full.border : "#888";
+        typeList.appendChild(makeFilterRow("type", type, cfg.label || type, count, color));
+      });
+
+      /* Relationship filters */
+      const relList = document.getElementById("relation-filter-list");
+      Object.entries(meta.relation_counts || {}).forEach(function ([rel, count]) {
+        const cfg = EDGE_CONFIG[rel] || { label: rel, color: "#888" };
+        relList.appendChild(makeFilterRow("relation", rel, cfg.label, count, cfg.color));
+      });
+
+      /* Legend */
+      const legendEl = document.getElementById("legend-list");
+      legendEl.innerHTML =
+        makeLegendDot("Shared entity",    "#534AB7", "bold, in the centre") +
+        makeLegendDot("Unique to Disease A", "#FAECE7", "coral, near left anchor",  "#993C1D") +
+        makeLegendDot("Unique to Disease B", "#EDF2FF", "blue, near right anchor",  "#2B55CC") +
+        '<div class="legend-row" style="margin-top:8px">' +
+          '<div class="legend-line" style="background:#0F6E56"></div>Indication</div>' +
+        '<div class="legend-row">' +
+          '<div class="legend-line" style="background:#D85A30"></div>Contraindication</div>' +
+        '<div class="legend-row">' +
+          '<div class="legend-line" style="background:#BA7517"></div>Off-label use</div>' +
+        '<div class="legend-row">' +
+          '<div class="legend-line" style="background:#534AB7"></div>Associated with</div>';
+    }
+
+    function makeLegendDot(label, bg, note, border) {
+      border = border || bg;
+      return '<div class="legend-row">'
+           + '<span class="legend-dot" style="background:' + bg + ';border-color:' + border + '"></span>'
+           + label
+           + (note ? ' <span style="font-size:10px;color:var(--text-ter)">(' + note + ')</span>' : '')
+           + '</div>';
+    }
+
+    function makeFilterRow(filterType, key, label, count, swatchColor) {
+      const row = document.createElement("div");
+      row.className = "filter-row";
+
+      const cb  = document.createElement("input");
+      cb.type   = "checkbox";
+      cb.checked = true;
+      cb.addEventListener("change", function () { applyFilter(filterType, key, cb.checked); });
+
+      const dot = document.createElement("span");
+      dot.className        = "filter-swatch";
+      dot.style.background = swatchColor;
+
+      const name = document.createElement("span");
+      name.className   = "filter-name";
+      name.textContent = label;
+
+      row.appendChild(cb);
+      row.appendChild(dot);
+      row.appendChild(name);
+
+      if (count !== null) {
+        const cnt = document.createElement("span");
+        cnt.className   = "filter-count";
+        cnt.textContent = count;
+        row.appendChild(cnt);
+      }
+
+      return row;
+    }
+
+    /* ── Graph ──────────────────────────────────────────────────────── */
+    function buildGraph() {
+      const container = document.getElementById("graph-canvas");
+
+      const visNodes = GRAPH_DATA.nodes.map(function (node) {
+        const cfg    = NODE_CONFIG[node.type] || {};
+        /*
+         * Shared entities use the full, saturated color palette.
+         * Unique entities use a muted palette so shared ones stand out
+         * as the visual focus of the bridge graph.
+         */
+        const colors = (node.status === "shared" || node.status === "disease")
+          ? (cfg.full  || { bg: "#F0EFE8", border: "#888880", font: "#3C3B38" })
+          : (cfg.muted || { bg: "#F5F5F2", border: "#C0BEB8", font: "#7A7874" });
+
+        const visNode = {
+          id:    node.id,
+          label: node.label,
+          title: buildTooltip(node),
+          shape: "dot",
+          size:  node.size,
+          color: {
+            background: colors.bg,
+            border:     colors.border,
+            highlight:  { background: colors.bg, border: "#2C2C2A" },
+          },
+          font: { color: colors.font, size: 11 },
+          _type:   node.type,
+          _status: node.status,
+          _props:  node.props || {},
+        };
+
+        /*
+         * Disease nodes are pinned at fixed x positions.
+         * Everything else is placed by the physics engine.
+         * This guarantees the left-right layout: Disease A on the left,
+         * Disease B on the right, shared entities naturally in the middle.
+         */
+        if (node.props && node.props.fixed) {
+          visNode.fixed = { x: true, y: true };
+          visNode.x = node.props.x;
+          visNode.y = node.props.y;
+        }
+
+        return visNode;
+      });
+
+      const visEdges = GRAPH_DATA.edges.map(function (edge) {
+        const cfg = EDGE_CONFIG[edge.relation] || {};
+        return {
+          id:     edge.id,
+          from:   edge.from,
+          to:     edge.to,
+          label:  cfg.label || edge.relation,
+          color:  { color: cfg.color || "#B4B2A9", highlight: "#2C2C2A" },
+          width:  1.5,
+          smooth: false,
+          arrows: { to: { enabled: true, scaleFactor: 0.6 } },
+          font:   { size: 9, align: "middle", strokeWidth: 3, strokeColor: "#FAFAF8" },
+          _relation: edge.relation,
+        };
+      });
+
+      allNodes = new vis.DataSet(visNodes);
+      allEdges = new vis.DataSet(visEdges);
+
+      const options = {
+        nodes:  { shape: "dot" },
+        edges:  { color: { inherit: false }, smooth: false },
+        physics: {
+          forceAtlas2Based: {
+            gravitationalConstant: -25,
+            centralGravity:        0.005,
+            springLength:          200,
+            springConstant:        0.04,
+            damping:               0.9,
+          },
+          minVelocity: 0.1,
+          maxVelocity: 10,
+          solver:      "forceAtlas2Based",
+          stabilization: { enabled: true, iterations: 1000, updateInterval: 50 },
+          timestep:    0.3,
+        },
+        interaction: {
+          hover:             true,
+          tooltipDelay:      150,
+          navigationButtons: false,
+          keyboard:          false,
+        },
+      };
+
+      network = new vis.Network(container, { nodes: allNodes, edges: allEdges }, options);
+
+      network.on("stabilizationProgress", function (params) {
+        const pct = Math.round((params.iterations / params.total) * 100);
+        document.getElementById("loading-label").textContent = "Laying out graph... " + pct + "%";
+        document.getElementById("loading-bar").style.width  = pct + "%";
+      });
+
+      network.on("stabilizationIterationsDone", function () {
+        document.getElementById("loading-overlay").style.display = "none";
+        network.fit({ animation: { duration: 500, easingFunction: "easeInOutQuad" } });
+      });
+
+      network.on("click", function (params) {
+        if (params.nodes.length === 1) {
+          showDetails(allNodes.get(params.nodes[0]));
+        } else {
+          closeDetails();
+        }
+      });
+    }
+
+    function buildTooltip(node) {
+      const statusLabel = {
+        disease:  "Disease",
+        shared:   "Shared by both diseases",
+        unique_a: "Unique to " + GRAPH_DATA.meta.disease_a.name,
+        unique_b: "Unique to " + GRAPH_DATA.meta.disease_b.name,
+      }[node.status] || "";
+
+      const lines = [node.label, statusLabel, "ID: " + node.id];
+      if (node.props && node.props.description) {
+        const d = node.props.description;
+        lines.push("", d.length > 160 ? d.slice(0, 160) + "..." : d);
+      }
+      return lines.filter(Boolean).join("\n");
+    }
+
+    /* ── Details panel ──────────────────────────────────────────────── */
+    function showDetails(node) {
+      const body   = document.getElementById("details-body");
+      const cfg    = NODE_CONFIG[node._type] || {};
+      const colors = (node._status === "shared" || node._status === "disease")
+        ? (cfg.full  || {})
+        : (cfg.muted || {});
+      const props  = node._props || {};
+      const isShared = node._status === "shared";
+
+      let html = "";
+
+      html += '<span class="detail-badge" style="background:' + (colors.bg || "#F0EFE8")
+            + ';color:' + (colors.font || "#333")
+            + ';border:1px solid ' + (colors.border || "#888") + '">'
+            + (cfg.label || node._type) + "</span>";
+
+      /* Status label */
+      const statusText = {
+        disease:  "",
+        shared:   "Shared by both diseases",
+        unique_a: "Unique to " + GRAPH_DATA.meta.disease_a.name,
+        unique_b: "Unique to " + GRAPH_DATA.meta.disease_b.name,
+      }[node._status] || "";
+      if (statusText) {
+        html += '<div style="font-size:11px;color:var(--text-ter);margin-bottom:8px">' + esc(statusText) + "</div>";
+      }
+
+      html += '<div class="detail-node-name">' + esc(node.label) + "</div>";
+      html += '<div class="detail-node-id">'   + esc(node.id)    + "</div>";
+
+      if (props.description) {
+        html += '<div class="detail-description">' + esc(props.description) + "</div>";
+      }
+
+      /*
+       * For shared entities, show the relationship each disease has
+       * to this node in a comparison table. This is the key research insight.
+       */
+      if (isShared && node._status !== "disease") {
+        const relA = relToA[node.id];
+        const relB = relToB[node.id];
+        const relCfgA = EDGE_CONFIG[relA] || { label: relA || "none" };
+        const relCfgB = EDGE_CONFIG[relB] || { label: relB || "none" };
+
+        html += '<div class="detail-section-label">Relationship to each disease</div>';
+        html += '<table class="compare-table">';
+        html += '<tr><th>Disease</th><th>Relationship</th></tr>';
+        html += '<tr>'
+              + '<td>' + esc(GRAPH_DATA.meta.disease_a.name) + '</td>'
+              + '<td><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:'
+              + (EDGE_CONFIG[relA] || {}).color + ';margin-right:6px;vertical-align:middle"></span>'
+              + esc(relCfgA.label) + '</td>'
+              + '</tr>';
+        html += '<tr>'
+              + '<td>' + esc(GRAPH_DATA.meta.disease_b.name) + '</td>'
+              + '<td><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:'
+              + (EDGE_CONFIG[relB] || {}).color + ';margin-right:6px;vertical-align:middle"></span>'
+              + esc(relCfgB.label) + '</td>'
+              + '</tr>';
+        html += '</table>';
+      }
+
+      /* Properties */
+      const propRows = Object.entries(props).filter(function ([k, v]) {
+        return !["description", "fixed", "x", "y"].includes(k)
+            && v !== null && v !== undefined && String(v) !== "";
+      });
+
+      if (propRows.length > 0) {
+        html += '<div class="detail-section-label">Properties</div><table class="props-table">';
+        propRows.forEach(function ([key, val]) {
+          const display = Array.isArray(val) ? val.join(", ") : String(val);
+          if (display && display !== "null" && display !== "None") {
+            html += "<tr>"
+                  + '<td class="prop-key">' + esc(key.replace(/_/g, " ")) + "</td>"
+                  + '<td class="prop-val">' + esc(display) + "</td>"
+                  + "</tr>";
+          }
+        });
+        html += "</table>";
+      }
+
+      const extUrl = getExternalUrl(node.id, node._type);
+      if (extUrl) {
+        html += '<a class="detail-external-link" href="' + extUrl
+              + '" target="_blank" rel="noopener">View in external database</a>';
+      }
+
+      body.innerHTML = html;
+      document.getElementById("details-panel").classList.remove("closed");
+    }
+
+    function closeDetails() {
+      document.getElementById("details-panel").classList.add("closed");
+    }
+
+    /* ── Highlight shared entities ──────────────────────────────────── */
+    function highlightShared(type, badgeEl) {
+      /* Toggle active class on the clicked badge */
+      if (badgeEl) {
+        document.querySelectorAll(".shared-badge").forEach(function (b) {
+          b.classList.remove("active");
+        });
+        badgeEl.classList.add("active");
+      }
+
+      const ids = [];
+      allNodes.forEach(function (n) {
+        if (n._type === type && n._status === "shared") ids.push(n.id);
+      });
+
+      if (ids.length === 0) return;
+      network.selectNodes(ids);
+      network.fit({ nodes: ids, animation: { duration: 500, easingFunction: "easeInOutQuad" } });
+    }
+
+    /* ── Filters ────────────────────────────────────────────────────── */
+    function applyFilter(filterType, key, visible) {
+      if (filterType === "status") {
+        const updates = [];
+        allNodes.forEach(function (n) {
+          if (n._status === key) updates.push({ id: n.id, hidden: !visible });
+        });
+        allNodes.update(updates);
+      } else if (filterType === "type") {
+        const updates = [];
+        allNodes.forEach(function (n) {
+          if (n._type === key) updates.push({ id: n.id, hidden: !visible });
+        });
+        allNodes.update(updates);
+      } else if (filterType === "relation") {
+        const updates = [];
+        allEdges.forEach(function (e) {
+          if (e._relation === key) updates.push({ id: e.id, hidden: !visible });
+        });
+        allEdges.update(updates);
+      }
+    }
+
+    /* ── Search ─────────────────────────────────────────────────────── */
+    function attachSearch() {
+      const input = document.getElementById("search-input");
+      const hint  = document.getElementById("search-hint");
+
+      input.addEventListener("input", function () {
+        const q = this.value.trim().toLowerCase();
+        if (!q) { network.unselectAll(); hint.textContent = ""; return; }
+
+        const matches = [];
+        allNodes.forEach(function (n) {
+          if (!n.hidden && n.label.toLowerCase().includes(q)) matches.push(n.id);
+        });
+
+        if (matches.length === 0) {
+          hint.textContent = "No match found.";
+          network.unselectAll();
+          return;
+        }
+
+        hint.textContent = matches.length + " match" + (matches.length > 1 ? "es" : "");
+        network.selectNodes(matches);
+        network.focus(matches[0], { scale: 1.4, animation: { duration: 400 } });
+        showDetails(allNodes.get(matches[0]));
+      });
+    }
+
+    /* ── Utilities ───────────────────────────────────────────────────── */
+    function resetView() {
+      network.fit({ animation: { duration: 400, easingFunction: "easeInOutQuad" } });
+    }
+
+    function exportPNG() {
+      const canvas   = document.querySelector("#graph-canvas canvas");
+      if (!canvas) return;
+      const filename = GRAPH_DATA.meta.title.replace(/\s+/g, "_") + ".png";
+      const link     = document.createElement("a");
+      link.download  = filename;
+      link.href      = canvas.toDataURL("image/png");
+      link.click();
+    }
+
+    function esc(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+  </script>
+</body>
+</html>
